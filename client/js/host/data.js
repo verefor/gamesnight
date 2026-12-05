@@ -13,17 +13,18 @@ const EMPTY = new Set();
 
 export async function loadAll() {
   if (dictionary && drawWords && codenamesWords) return;
-  const [dictText, wordsJson, codenamesText] = await Promise.all([
+  const [dictText, wordsText, codenamesText] = await Promise.all([
     readData('dictionary.txt'),
-    readData('draw-words.json'),
+    readData('articulate.txt'),
     readData('codenames-words.txt'),
   ]);
   dictionary = new Set(
     dictText.split('\n').map((line) => line.trim()).filter(Boolean),
   );
-  drawWords = JSON.parse(wordsJson).filter(
-    (w) => typeof w === 'string' && /^[A-Za-z][A-Za-z .&'-]{1,31}$/.test(w),
-  );
+  drawWords = wordsText
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((w) => /^[A-Za-z][A-Za-z .&'-]{1,31}$/.test(w));
   // The Codenames core word list (the official app's words, sourced from the
   // Codenames wiki — CC BY-SA 4.0). Kept verbatim apart from uppercasing;
   // multi-word entries (BIG BANG, ICE CREAM) and ST. PATRICK are allowed.
