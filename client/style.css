@@ -1351,3 +1351,75 @@ button.dbl-sym { cursor: pointer; }
   15% { transform: translate(-50%, -50%) translateY(-10%) scale(1.15); opacity: 1; }
   100% { transform: translate(-50%, -50%) translateY(-130%) scale(1); opacity: 0; }
 }
+
+/* ---------- codenames ---------- */
+/* Board on top, the turn/clue/teams panel stacked beneath it. */
+.cn-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.cn-board {
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px;
+  max-width: 700px; margin: 0 auto; width: 100%;
+}
+.cn-tile {
+  min-height: 62px; padding: 6px 4px; border-radius: 10px;
+  border: 1px solid #3a4152; background: #2b3140; color: var(--text);
+  font-weight: 700; font-size: 12.5px; text-transform: uppercase;
+  letter-spacing: 0.02em; line-height: 1.25; word-break: break-word;
+}
+.cn-tile:disabled { cursor: default; }
+.cn-tile:not(:disabled):hover { border-color: var(--accent); filter: brightness(1.12); }
+/* Key colors — visible only to spymasters (and on the reveal). */
+.cn-tile.cn-key-red { background: #6e2a32; border-color: #a33d47; color: #ffd7db; }
+.cn-tile.cn-key-blue { background: #27446e; border-color: #3d63a3; color: #d7e6ff; }
+.cn-tile.cn-key-neutral { background: #6b5b3e; border-color: #8a7750; color: #ffefcf; }
+.cn-tile.cn-key-assassin { background: #14161b; border-color: #4a5163; color: #dfe6f0; }
+/* Revealed cards — solid color, out of play. */
+.cn-tile.cn-revealed { opacity: 0.6; }
+.cn-tile.cn-red { background: #6e2a32; border-color: #a33d47; color: #ffd7db; }
+.cn-tile.cn-blue { background: #27446e; border-color: #3d63a3; color: #d7e6ff; }
+.cn-tile.cn-neutral { background: #6b5b3e; border-color: #8a7750; color: #ffefcf; }
+.cn-tile.cn-assassin { background: #14161b; border-color: #4a5163; color: #dfe6f0; text-decoration: line-through; }
+.cn-panel { display: flex; flex-direction: column; gap: 10px; min-width: 0; max-width: 700px; margin: 0 auto; width: 100%; }
+.cn-kicker { font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+.cn-active { font-size: 19px; font-weight: 800; }
+.cn-clue { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; }
+.cn-clue-word { font-size: 24px; font-weight: 800; letter-spacing: 0.04em; }
+.cn-clue-count {
+  font-size: 15px; font-weight: 800; color: #06281f;
+  background: var(--accent); border-radius: 999px; padding: 2px 9px;
+}
+.cn-guesses-left { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+.cn-remaining { font-size: 12.5px; color: var(--muted); margin-top: 6px; font-variant-numeric: tabular-nums; }
+.cn-actions { display: flex; flex-direction: column; gap: 8px; }
+.cn-clue-form { display: flex; gap: 6px; }
+.cn-clue-form input {
+  flex: 1; min-width: 0; margin: 0; text-transform: uppercase;
+  font-weight: 700; letter-spacing: 0.03em;
+}
+.cn-clue-form select { width: auto; margin: 0; padding: 10px 8px; font-size: 13px; }
+.cn-clue-form button { width: auto; margin: 0; padding: 10px 12px; font-size: 13px; }
+.cn-end-turn { width: auto; margin: 0 auto; padding: 10px 18px !important; font-size: 13.5px; }
+.cn-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cn-team { padding: 9px 11px; border-color: #2a3040; }
+.cn-team.active { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(6, 214, 160, 0.14); }
+.cn-team-row { display: flex; align-items: center; gap: 6px; font-size: 13px; padding: 2px 0; min-width: 0; }
+.cn-team-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cn-reveal-teams { grid-template-columns: 1fr 1fr; max-width: 640px; margin: 0 auto; width: 100%; }
+.cn-history { display: flex; flex-direction: column; gap: 4px; }
+.cn-history-row { font-size: 12px; color: rgba(255, 255, 255, 0.8); line-height: 1.45; }
+.cn-log { display: flex; flex-direction: column; gap: 2px; padding: 0 2px; }
+.cn-log-line { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+/* codenames: tile votes + lock-in */
+.cn-tile { position: relative; }
+.cn-tile .cn-tile-word { display: block; }
+.cn-votes {
+  position: absolute; top: 3px; right: 3px; left: 3px;
+  display: flex; justify-content: flex-end; gap: 2px; pointer-events: none;
+}
+.cn-votes .pip { width: 9px; height: 9px; border: 1px solid rgba(0, 0, 0, 0.45); }
+.cn-lock-btn {
+  width: auto; margin: 0 auto; padding: 10px 18px !important; font-size: 13.5px;
+}
+.cn-lock-btn.on { background: var(--accent); color: #06281f; }
+.cn-lock-progress {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+}

@@ -7,14 +7,16 @@
 
 let dictionary = null;
 let drawWords = null;
+let codenamesWords = null;
 
 const EMPTY = new Set();
 
 export async function loadAll() {
-  if (dictionary && drawWords) return;
-  const [dictText, wordsJson] = await Promise.all([
+  if (dictionary && drawWords && codenamesWords) return;
+  const [dictText, wordsJson, codenamesText] = await Promise.all([
     readData('dictionary.txt'),
     readData('draw-words.json'),
+    readData('codenames-words.txt'),
   ]);
   dictionary = new Set(
     dictText.split('\n').map((line) => line.trim()).filter(Boolean),
@@ -22,6 +24,14 @@ export async function loadAll() {
   drawWords = JSON.parse(wordsJson).filter(
     (w) => typeof w === 'string' && /^[A-Za-z][A-Za-z .&'-]{1,31}$/.test(w),
   );
+  // The Codenames core word list (the official app's words, sourced from the
+  // Codenames wiki — CC BY-SA 4.0). Kept verbatim apart from uppercasing;
+  // multi-word entries (BIG BANG, ICE CREAM) and ST. PATRICK are allowed.
+  const seen = new Set();
+  codenamesWords = codenamesText
+    .split('\n')
+    .map((line) => line.trim().toUpperCase())
+    .filter((w) => /^[A-Z][A-Z .'-]{1,23}$/.test(w) && !seen.has(w) && seen.add(w));
 }
 
 // Set accessors used by game modules — empty collections until loadAll()
@@ -33,6 +43,10 @@ export function dictionarySet() {
 
 export function drawWordList() {
   return drawWords ?? [];
+}
+
+export function codenamesWordList() {
+  return codenamesWords ?? [];
 }
 
 async function readData(name) {
