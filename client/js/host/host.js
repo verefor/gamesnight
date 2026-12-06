@@ -31,16 +31,25 @@ const logInfo = (...args) => { if (globalThis.window) console.info('[gamesnight]
 // A peer whose pings fail this many consecutive ticks (5 s apart) is dropped.
 const MAX_MISSED_PINGS = 3;
 
-export async function startHost({ name, clientId, sendTo, onMessage, pingPeer, maxPlayers = 12, joinAsPlayer = true, adopt = null }) {
+// A player whose relay presence vanished is parked this long before their
+// room slot is dropped: presence is deleted server-side the moment the socket
+// dies, often seconds BEFORE the client's SDK reconnects and re-publishes it
+// (see net.js keepPresence_). Dropping instantly used to kick players out of
+// games — sometimes aborting the round — for a two-second network hiccup.
+export const PRESENCE_GRACE_MS = 8000;
+
+export async function startHost({ name, clientId, sendTo, onMessage, pingPeer, maxPlayers = 12, joinAsPlayer = true, adopt = null, presenceGraceMs = PRESENCE_GRACE_MS }) {
   await loadAll(); // dictionary + word packs must exist before games run
-  return new HostCore({ name, clientId, sendTo, onMessage, pingPeer, maxPlayers, joinAsPlayer, adopt });
+  return new HostCore({ name, clientId, sendTo, onMessage, pingPeer, maxPlayers, joinAsPlayer, adopt, presenceGraceMs });
 }
 
 class HostCore {
-  constructor({ name, clientId, sendTo, onMessage, pingPeer, maxPlayers = 12, joinAsPlayer = true, adopt = null }) {
+  constructor({ name, clientId, sendTo, onMessage, pingPeer, maxPlayers = 12, joinAsPlayer = true, adopt = null, presenceGraceMs = PRESENCE_GRACE_MS }) {
     this.sendTo = sendTo;
     this.pingPeer = pingPeer;
     this.onMessage = onMessage; // local loopback: the host player's "socket"
+    this.presenceGraceMs = presenceGraceMs;
+    this.pendingDrop = new Map(); // peerId -> grace timer (see peerLeft)
     this.room = new Room({ maxPlayers });
     this.games = new GameManager({ room: this.room });
     this.byPeer = new Map(); // trystero peerId -> player
@@ -152,17 +161,54 @@ class HostCore {
       this.refresh_(player, msg);
       return;
     }
+    if (msg.t === 'bye') {
+      // Explicit goodbye (leave button): skip the presence grace window.
+      this.cancelPendingDrop(peerId);
+      this.byPeer.delete(peerId);
+      if (this.room.players.get(player.id) === player) this.drop_(player);
+      return;
+    }
     this.handle_(player, msg);
   }
 
   peerLeft(peerId) {
     const player = this.byPeer.get(peerId);
     if (!player) return;
-    this.byPeer.delete(peerId);
-    // A reattached player (reconnect with a fresh peerId) owns the room slot
-    // now — only drop it if this peer is still the live owner.
-    if (this.room.players.get(player.id) !== player) return;
-    this.drop_(player);
+    // Presence is a flaky signal: a relay blip deletes the peer entry
+    // server-side seconds before the client reconnects and re-publishes it.
+    // Park the room slot for a grace window instead of dropping it: presence
+    // coming back (peerBack, via net.js) or a re-hello (refresh_) cancels
+    // the drop; a peer that is genuinely gone is evicted either by this
+    // timer or by the ping sweep, whichever lands first.
+    if (this.presenceGraceMs <= 0) {
+      this.byPeer.delete(peerId);
+      this.drop_(player);
+      return;
+    }
+    this.cancelPendingDrop(peerId); // a re-flicker restarts the window
+    this.pendingDrop.set(peerId, setTimeout(() => {
+      this.pendingDrop.delete(peerId);
+      if (this.byPeer.get(peerId) !== player) return;
+      // A reattached player (reconnect with a fresh peerId) owns the room
+      // slot now — only drop it if this peer is still the live owner.
+      if (this.room.players.get(player.id) !== player) return;
+      this.byPeer.delete(peerId);
+      this.drop_(player);
+    }, this.presenceGraceMs));
+  }
+
+  // Presence came back before the grace window elapsed: the player never
+  // actually left. Cancel the parked drop (wired up by net.js).
+  peerBack(peerId) {
+    this.cancelPendingDrop(peerId);
+  }
+
+  cancelPendingDrop(peerId) {
+    const t = this.pendingDrop.get(peerId);
+    if (t) {
+      clearTimeout(t);
+      this.pendingDrop.delete(peerId);
+    }
   }
 
   // Local UI action: routed through the exact same path as remote messages.
@@ -184,6 +230,7 @@ class HostCore {
       } catch {
         p.missedPings = (p.missedPings || 0) + 1;
         if (p.missedPings >= MAX_MISSED_PINGS) {
+          this.cancelPendingDrop(p.peerId);
           this.byPeer.delete(p.peerId);
           this.drop_(p);
           return null;
@@ -210,6 +257,7 @@ class HostCore {
       this.room.broadcast({ t: 'update', player: this.room.publicPlayer(player) });
     }
     player.missedPings = 0;
+    this.cancelPendingDrop(player.peerId); // re-hello during the grace window: they never left
     this.sendTo(player.peerId, { t: 'welcome', you: player.id, hostId: this.self?.id ?? null, players: this.room.roster(), chat: this.room.chat });
     this.sendTo(player.peerId, { t: 'pings', pings: { [player.id]: null } });
     this.games.refreshPlayer(player);

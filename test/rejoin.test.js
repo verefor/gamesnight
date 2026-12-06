@@ -131,6 +131,86 @@ test('re-hello re-delivers lobby state (before and after an aborted round)', asy
   }
 });
 
+// ---------- host core: presence flicker must not kick players out ----------
+
+// A relay blip deletes a peer's presence entry server-side seconds before the
+// client reconnects and re-publishes it. The host parks the room slot for a
+// grace window (PRESENCE_GRACE_MS) instead of dropping it on the flicker.
+
+test('presence flicker: parked player survives; peerBack cancels the drop', async () => {
+  const s = await makeRoom({ presenceGraceMs: 80 });
+  try {
+    const a = await join(s, 'Ann', 'client-aaaaaaaaaaaa');
+    const b = await join(s, 'Bob', 'client-bbbbbbbbbbbb');
+
+    // Bob's presence vanishes (relay blip) — but no leave broadcast yet.
+    b.close();
+    await wait(30);
+    assert.equal(s.room.roster().length, 2, 'slot parked, not dropped');
+    assert.equal(a.messages.some((m) => m.t === 'leave'), false, 'no leave broadcast');
+
+    // Presence comes back before the window elapses — the player never left.
+    s.core.peerBack(b.peerId);
+    await wait(120); // past the grace window
+    assert.equal(s.room.roster().length, 2, 'still in the room');
+    assert.equal(a.messages.some((m) => m.t === 'leave'), false, 'still no leave broadcast');
+
+    // And their session still works under the same identity.
+    send(b, { t: 'chat', text: 'still here' });
+    const chat = await waitFor(a.messages, (m) => m.t === 'chat' && m.text === 'still here');
+    assert.equal(chat.id, lastOf(b.messages, (m) => m.t === 'welcome').you);
+  } finally {
+    await shutdown(s);
+  }
+});
+
+test('presence grace expiry drops a genuinely gone player', async () => {
+  const s = await makeRoom({ presenceGraceMs: 60 });
+  try {
+    const a = await join(s, 'Ann', 'client-aaaaaaaaaaaa');
+    const b = await join(s, 'Bob', 'client-bbbbbbbbbbbb');
+    b.close();
+    const leave = await waitFor(a.messages, (m) => m.t === 'leave', 2000);
+    assert.equal(leave.id, lastOf(b.messages, (m) => m.t === 'welcome').you);
+    assert.equal(s.room.roster().length, 1);
+  } finally {
+    await shutdown(s);
+  }
+});
+
+test('re-hello during the grace window reattaches in place (no drop, same id)', async () => {
+  const s = await makeRoom({ presenceGraceMs: 80 });
+  try {
+    const a = await join(s, 'Ann', 'client-aaaaaaaaaaaa');
+    const b = await join(s, 'Bob', 'client-bbbbbbbbbbbb');
+    const bobId = b.messages.find((m) => m.t === 'welcome').you;
+
+    b.close(); // presence gone, slot parked
+    send(b, { t: 'hello', name: 'Bob', clientId: 'client-bbbbbbbbbbbb' }); // reconnects within the window
+    const w2 = await waitFor(b.messages, (m) => m.t === 'welcome' && m.you === bobId);
+    assert.equal(w2.you, bobId, 'same player id');
+    await wait(120); // past the grace window
+    assert.equal(s.room.roster().length, 2, 'no duplicate, no drop');
+    assert.equal(a.messages.some((m) => m.t === 'leave'), false, 'no leave broadcast');
+  } finally {
+    await shutdown(s);
+  }
+});
+
+test('bye drops immediately, bypassing the grace window (leave button)', async () => {
+  const s = await makeRoom({ presenceGraceMs: 60_000 });
+  try {
+    const a = await join(s, 'Ann', 'client-aaaaaaaaaaaa');
+    const b = await join(s, 'Bob', 'client-bbbbbbbbbbbb');
+    send(b, { t: 'bye' });
+    const leave = await waitFor(a.messages, (m) => m.t === 'leave', 2000);
+    assert.equal(leave.id, lastOf(b.messages, (m) => m.t === 'welcome').you);
+    assert.equal(s.room.roster().length, 1);
+  } finally {
+    await shutdown(s);
+  }
+});
+
 // ---------- transport: host presence flicker must not depose a live host ----------
 
 // RTDB peer snapshot stand-in: rooms/<code>/peers is a map of clientId → {ts}.
@@ -213,6 +293,53 @@ test('election: dead core stays silent, then a successor is elected', async () =
     // parks on the self-adoption guard window. No adopted broadcast yet.
     assert.equal(sent.some((m) => m.msg?.t === 'adopted'), false);
     assert.ok(net.election, 'election pending (self-adoption guard)');
+  } finally {
+    net.hardClose_();
+  }
+});
+
+// ---------- transport: presence keeper (re-arm on every relay reconnect) ----------
+
+test('keepPresence_ re-arms onDisconnect cleanup, then republishes presence', async () => {
+  const net = new Net({ onMessage: () => {}, onStatus: () => {}, shadow: null });
+  const calls = [];
+  net.stopped = false;
+  net.code = 'ABC123';
+  net.myPeerId = 'client-me';
+  net.db = {}; // guard only checks presence
+  net.inboxRef_ = { path: 'rooms/ABC123/inbox/client-me' };
+  net.mod = {
+    ref: (_db, path) => ({ path }),
+    onDisconnect: (ref) => ({ remove: () => calls.push(['onDisconnect', ref.path]) }),
+    set: (ref, val) => calls.push(['set', ref.path, typeof val?.ts === 'number']),
+  };
+  try {
+    await net.keepPresence_();
+    assert.deepEqual(calls, [
+      ['onDisconnect', 'rooms/ABC123/peers/client-me'],
+      ['onDisconnect', 'rooms/ABC123/inbox/client-me'],
+      ['set', 'rooms/ABC123/peers/client-me', true],
+    ]);
+  } finally {
+    net.hardClose_();
+  }
+});
+
+test('host mode: presence return cancels the parked drop via core.peerBack', () => {
+  const calls = [];
+  const net = new Net({ onMessage: () => {}, onStatus: () => {}, shadow: null });
+  net.mode = 'host';
+  net.stopped = false;
+  net.myPeerId = 'client-host';
+  net.core = {
+    peerLeft: (pid) => calls.push(['left', pid]),
+    peerBack: (pid) => calls.push(['back', pid]),
+  };
+  net.livePeers = new Set(['client-bob']);
+  try {
+    net.onPeersSync_(fakePeersSnap([])); // bob's presence vanished → parked
+    net.onPeersSync_(fakePeersSnap(['client-bob'])); // back before the drop fired
+    assert.deepEqual(calls, [['left', 'client-bob'], ['back', 'client-bob']]);
   } finally {
     net.hardClose_();
   }

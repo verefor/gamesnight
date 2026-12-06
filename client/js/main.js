@@ -340,6 +340,10 @@ $('leave-btn').addEventListener('click', () => {
   setSettingsOpen(false);
   net.close();
   resetSession();
+  // Rejoin convenience: prefill the code field with the room just left. The
+  // auto-join path (shared link) never fills the form, so without this the
+  // field came up blank and the first rejoin click died on validation.
+  codeInput.value = roomCode;
   putRoomInUrl(''); // left on purpose — a reload must not auto-rejoin
   showJoin('');
 });

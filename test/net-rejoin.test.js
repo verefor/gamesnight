@@ -1,0 +1,178 @@
+// End-to-end tests for the Net transport lifecycle against an in-memory
+// relay (test/fake-rtdb.js) — the layer the loopback host tests never cover:
+// open, hello/welcome, leave, and REJOIN with the same code in the same tab
+// (the leave-button path), plus socket blips.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { webcrypto } from 'node:crypto';
+import { Net } from '../client/js/net.js';
+import { FakeStore, FakeClient } from './fake-rtdb.js';
+
+// Node 18: global webcrypto not enabled by default — newRoomCode needs it.
+if (!globalThis.crypto?.getRandomValues) globalThis.crypto = webcrypto;
+
+const until = async (fn, ms = 3000) => {
+  const dl = Date.now() + ms;
+  for (;;) {
+    if (fn()) return;
+    if (Date.now() > dl) throw new Error('until: timeout');
+    await new Promise((r) => setTimeout(r, 5));
+  }
+};
+
+// One room: a host Net and a joiner Net, each with its own fake socket over
+// one shared store. Returns handles to drive and observe both sides.
+async function makeRoom() {
+  const store = new FakeStore();
+  const hostClient = new FakeClient(store);
+  const joinClient = new FakeClient(store);
+  const hostMsgs = [];
+  const joinMsgs = [];
+  const host = new Net({ onMessage: (m) => hostMsgs.push(m), onStatus: () => {}, shadow: null });
+  host.dbFactory_ = () => ({ mod: hostClient, db: hostClient });
+  const joiner = new Net({ onMessage: (m) => joinMsgs.push(m), onStatus: () => {}, shadow: null });
+  joiner.dbFactory_ = () => ({ mod: joinClient, db: joinClient });
+
+  await host.host({ name: 'Ann', clientId: 'client-aaaaaaaaaaaa' });
+  await joiner.join({ code: host.code, name: 'Bob', clientId: 'client-bbbbbbbbbbbb' });
+  await until(() => joinMsgs.some((m) => m.t === 'welcome'));
+  return { store, host, joiner, hostClient, joinClient, hostMsgs, joinMsgs };
+}
+
+test('net: leave button then rejoin with the same code reconnects in place', async () => {
+  const s = await makeRoom();
+  try {
+    const bobId = s.joinMsgs.find((m) => m.t === 'welcome').you;
+    assert.equal(s.joiner.mode, 'join');
+    assert.ok(s.joiner.hostPeerId, 'locked onto host');
+
+    // --- leave button ---
+    s.joiner.close();
+    assert.equal(s.joiner.stopped, true);
+    // Host saw the goodbye: player dropped, slot freed.
+    await until(() => s.host.core && s.host.core.room.roster().length === 1);
+    assert.ok(s.hostMsgs.some((m) => m.t === 'leave' && m.id === bobId), 'host UI saw the leave');
+    assert.ok(s.host.core.room.departed.has('client-bbbbbbbbbbbb'), 'identity parked for reattach');
+
+    // --- rejoin with the same code, same tab (same clientId) ---
+    await s.joiner.join({ code: s.host.code, name: 'Bob', clientId: 'client-bbbbbbbbbbbb' });
+    const welcomes = () => s.joinMsgs.filter((m) => m.t === 'welcome');
+    await until(() => welcomes().length >= 2);
+    const w2 = welcomes().at(-1);
+    assert.equal(w2.you, bobId, 'reattached to the same player id');
+    assert.ok(s.joiner.hostPeerId, 'locked onto host again');
+    assert.equal(s.joiner.mode, 'join');
+    assert.equal(s.joiner.stopped, false);
+    assert.equal(s.host.core.room.roster().length, 2, 'no duplicate roster entry');
+    assert.ok(s.hostMsgs.some((m) => m.t === 'lobby'), 'rejoiner got lobby state');
+
+    // The reconnected session actually works end to end.
+    s.joiner.send({ t: 'chat', text: 'round two' });
+    await until(() => s.hostMsgs.some((m) => m.t === 'chat' && m.text === 'round two'));
+    s.host.send({ t: 'chat', text: 'welcome back' });
+    await until(() => s.joinMsgs.some((m) => m.t === 'chat' && m.text === 'welcome back'));
+  } finally {
+    s.host.close();
+    s.joiner.close();
+  }
+});
+
+test('net: leave while offline still rejoins cleanly (queued goodbye flushes late)', async () => {
+  const s = await makeRoom();
+  try {
+    const bobId = s.joinMsgs.find((m) => m.t === 'welcome').you;
+    // Leave while the joiner's socket is down: the goodbye and the teardown
+    // writes queue up (SDK write queue). On reconnect they flush IN ORDER —
+    // the host processes the goodbye (drop + departed) before anything else.
+    await s.joinClient.setConnected(false);
+    s.joiner.close();
+    assert.equal(s.host.core.room.roster().length, 2, 'host unaware until the queue flushes');
+
+    // Rejoin: socket back (queue flushes first), then a fresh session.
+    await s.joinClient.setConnected(true);
+    await until(() => s.host.core.room.roster().length === 1, 1000); // goodbye processed
+    await s.joiner.join({ code: s.host.code, name: 'Bob', clientId: 'client-bbbbbbbbbbbb' });
+    const welcomes = () => s.joinMsgs.filter((m) => m.t === 'welcome');
+    await until(() => welcomes().length >= 2);
+    assert.equal(welcomes().at(-1).you, bobId, 'reattached to the same player id');
+    assert.equal(s.host.core.room.roster().length, 2, 'no duplicate');
+    s.joiner.send({ t: 'chat', text: 'back again' });
+    await until(() => s.hostMsgs.some((m) => m.t === 'chat' && m.text === 'back again'));
+  } finally {
+    s.host.close();
+    s.joiner.close();
+  }
+});
+
+test('net: relay blip mid-session self-heals without dropping the player', async () => {
+  const s = await makeRoom();
+  try {
+    // Socket dies: the server executes the armed onDisconnect and the peer
+    // entry vanishes. The host parks the player (grace), it does NOT drop.
+    await s.joinClient.setConnected(false);
+    await until(() => !s.store.get(`rooms/${s.host.code}/peers/client-bbbbbbbbbbbb`));
+    assert.equal(s.hostMsgs.some((m) => m.t === 'leave'), false, 'no leave broadcast on a blip');
+    assert.equal(s.host.core.room.roster().length, 2, 'slot parked');
+
+    // Socket back: the presence keeper re-arms cleanup and republishes —
+    // the host cancels the parked drop; nobody ever saw an interruption.
+    await s.joinClient.setConnected(true);
+    await until(() => s.store.get(`rooms/${s.host.code}/peers/client-bbbbbbbbbbbb`));
+    await new Promise((r) => setTimeout(r, 30)); // allow any (cancelled) grace timer to prove itself
+    assert.equal(s.hostMsgs.some((m) => m.t === 'leave'), false, 'still no leave');
+    assert.equal(s.host.core.room.roster().length, 2);
+
+    // Traffic flows again in both directions.
+    s.joiner.send({ t: 'chat', text: 'still here' });
+    await until(() => s.hostMsgs.some((m) => m.t === 'chat' && m.text === 'still here'));
+    s.host.send({ t: 'chat', text: 'good as new' });
+    await until(() => s.joinMsgs.some((m) => m.t === 'chat' && m.text === 'good as new'));
+  } finally {
+    s.host.close();
+    s.joiner.close();
+  }
+});
+
+test('net: in-flight presence keeper must not republish a ghost after leave', async () => {
+  const store = new FakeStore();
+  const client = new FakeClient(store);
+  const net = new Net({ onMessage: () => {}, onStatus: () => {}, shadow: null });
+  net.dbFactory_ = () => ({ mod: client, db: client });
+  try {
+    await net.host({ name: 'Ann', clientId: 'client-aaaaaaaaaaaa' });
+    const peerPath = `rooms/${net.code}/peers/client-aaaaaaaaaaaa`;
+    assert.ok(store.get(peerPath), 'presence published while connected');
+
+    // A connect event fires the presence keeper; the user clicks leave
+    // before its continuations land. Teardown must win: no re-published
+    // presence, no re-armed disconnect cleanup on the dead session.
+    const up = client.setConnected(true); // fires conn callbacks synchronously
+    net.close();
+    await up;
+    assert.equal(store.get(peerPath), null, 'no ghost presence after leave');
+    assert.equal(client.odArmed.size, 0, 'no disconnect ops armed on the closed session');
+  } finally {
+    net.close();
+  }
+});
+
+test('waitConnected_ resolves when .info/connected is already true at attach', async () => {
+  // The real SDK raises the current value SYNCHRONOUSLY inside onValue().
+  // On a same-page rejoin the socket is up, so the first event is `true` and
+  // fires before the listener handle is assigned — the old code detached the
+  // listener right there, threw a TDZ ReferenceError, and the promise never
+  // settled (stuck on "Connecting…" forever). Regression guard for that.
+  const fires = [];
+  const mod = {
+    ref: (_db, path) => ({ path }),
+    onValue: (_ref, cb) => {
+      fires.push('attach');
+      cb({ val: () => true }); // synchronous initial event, like Firebase
+      return () => fires.push('detached');
+    },
+  };
+  const net = new Net({ onMessage: () => {}, onStatus: () => {}, shadow: null });
+  await net.waitConnected_(mod, {});
+  assert.deepEqual(fires, ['attach', 'detached'], 'resolved synchronously and detached cleanly');
+});

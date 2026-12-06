@@ -11,13 +11,17 @@ import { startHost } from '../client/js/host/host.js';
 // Create a host room. The host itself does NOT join as a player here — tests
 // connect explicit players, mirroring the old server where only ws clients
 // were players.
-export async function makeRoom({ maxPlayers = 12, pingPeer } = {}) {
+export async function makeRoom({ maxPlayers = 12, pingPeer, presenceGraceMs = 0 } = {}) {
+  // Loopback default presenceGraceMs = 0: client.close() IS a real departure
+  // here (no relay presence layer), so drops must stay immediate. The grace
+  // window itself is exercised by the dedicated tests in rejoin.test.js.
   const inboxes = new Map(); // peerId -> message array
   const core = await startHost({
     name: 'Host',
     clientId: 'client-host-00000001',
     joinAsPlayer: false,
     maxPlayers,
+    presenceGraceMs,
     sendTo: (peerId, obj) => inboxes.get(peerId)?.push(obj),
     onMessage: () => {},
     pingPeer: pingPeer ?? (async () => 1),
