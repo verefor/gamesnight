@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { create as createImposter, clampSettings, PROMPTS } from '../client/js/host/games/imposter.js';
+import { create as createImpostor, clampSettings, PROMPTS } from '../client/js/host/games/impostor.js';
 import { makeRoom, connect, join, waitFor, lastOf, lastView, waitForView, waitForQuitVotes, choice, endVotesOf, rosterOf, colorOfId, send, shutdown } from './helpers.js';
 
 // ---------- direct session tests (deterministic rng injection) ----------
@@ -21,7 +21,7 @@ function makeSession(players, { settings, rng, ...extra } = {}) {
     ...(rng ? { rng } : {}),
     ...extra, // guessSeconds / roundSeconds / revealSeconds test hooks
   };
-  const s = createImposter(ctx);
+  const s = createImpostor(ctx);
   if (settings) {
     assert.equal(s.action(P(players[0].id), { action: 'setSettings', settings }), true);
   }
@@ -34,15 +34,15 @@ const submitClue = (s, id, clue) => s.action(P(id), { action: 'clue', clue });
 const withClues = (s, ids) => {
   for (const id of ids) assert.equal(submitClue(s, id, `Clue ${id}`.slice(0, 24)), true, `${id} submits`);
 };
-const imposterOf = (s) => {
+const impostorOf = (s) => {
   for (const p of ['p1', 'p2', 'p3', 'p4']) {
     const v = s.view(p);
-    if (v && v.role === 'imposter') return p;
+    if (v && v.role === 'impostor') return p;
   }
-  throw new Error('no imposter found');
+  throw new Error('no impostor found');
 };
-// Hidden mode: the imposter is whoever holds the odd word (pair.b with rng () => 0).
-const imposterByWord = (s) => {
+// Hidden mode: the impostor is whoever holds the odd word (pair.b with rng () => 0).
+const impostorByWord = (s) => {
   const crewWord = PROMPTS[0].a;
   for (const p of ['p1', 'p2', 'p3', 'p4']) {
     const v = s.view(p);
@@ -68,16 +68,16 @@ const until = async (fn, ms = 5000) => {
   }
 };
 
-test('clampSettings: timers, reveal mode and imposterKnows clamped', () => {
+test('clampSettings: timers, reveal mode and impostorKnows clamped', () => {
   assert.deepEqual(clampSettings({ roundMinutes: -5 }), { roundMinutes: 0 });
   assert.deepEqual(clampSettings({ roundMinutes: 99 }), { roundMinutes: 30 });
   assert.deepEqual(clampSettings({ clueSeconds: -1 }), { clueSeconds: 0 });
   assert.deepEqual(clampSettings({ clueSeconds: 999 }), { clueSeconds: 180 });
   assert.deepEqual(clampSettings({ revealMode: 'one' }), { revealMode: 'one' });
   assert.deepEqual(clampSettings({ revealMode: 'bogus' }), { revealMode: 'all' });
-  assert.deepEqual(clampSettings({ imposterKnows: 'yes' }), { imposterKnows: true });
-  assert.deepEqual(clampSettings({ imposterKnows: 'no' }), { imposterKnows: false });
-  assert.deepEqual(clampSettings({ imposterKnows: 'maybe' }), { imposterKnows: true });
+  assert.deepEqual(clampSettings({ impostorKnows: 'yes' }), { impostorKnows: true });
+  assert.deepEqual(clampSettings({ impostorKnows: 'no' }), { impostorKnows: false });
+  assert.deepEqual(clampSettings({ impostorKnows: 'maybe' }), { impostorKnows: true });
   assert.deepEqual(clampSettings({ difficulty: 'medium' }), { difficulty: 'medium' });
   assert.deepEqual(clampSettings({ difficulty: 'hard' }), { difficulty: 'hard' });
   assert.deepEqual(clampSettings({ difficulty: 'impossible' }), { difficulty: 'easy' });
@@ -89,9 +89,9 @@ test('prompt pack: plenty of pairs, every word unique, pairs differ', () => {
   const words = new Set();
   for (const { a, b, cat } of PROMPTS) {
     assert.equal(typeof a, 'string', `bad crew word: ${a}`);
-    assert.equal(typeof b, 'string', `bad imposter word: ${b}`);
+    assert.equal(typeof b, 'string', `bad impostor word: ${b}`);
     assert.ok(a.length >= 1 && a.length <= 24, `bad crew word: ${a}`);
-    assert.ok(b.length >= 1 && b.length <= 24, `bad imposter word: ${b}`);
+    assert.ok(b.length >= 1 && b.length <= 24, `bad impostor word: ${b}`);
     assert.notEqual(a.toLowerCase(), b.toLowerCase(), `pair words identical: ${a}`);
     assert.ok(typeof cat === 'string' && cat.length > 0, `bad category on ${a}/${b}`);
     for (const w of [a, b]) {
@@ -102,10 +102,10 @@ test('prompt pack: plenty of pairs, every word unique, pairs differ', () => {
   }
 });
 
-test('imposter: ready gate starts the round; only the imposter is flagged (knows mode)', () => {
+test('impostor: ready gate starts the round; only the impostor is flagged (knows mode)', () => {
   const { s } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0 });
   assert.equal(s.view('p1').phase, 'settings');
-  assert.equal(s.view('p1').game, 'imposter');
+  assert.equal(s.view('p1').game, 'impostor');
   assert.equal('word' in s.view('p1'), false, 'no word before the deal');
 
   ready(s, 'p1');
@@ -113,14 +113,14 @@ test('imposter: ready gate starts the round; only the imposter is flagged (knows
   ready(s, 'p2');
   ready(s, 'p3');
 
-  const imp = imposterOf(s);
+  const imp = impostorOf(s);
   const crew = crewIds(s, ['p1', 'p2', 'p3']);
-  assert.equal(crew.length, 2, 'one imposter, two crew');
+  assert.equal(crew.length, 2, 'one impostor, two crew');
 
   const impView = s.view(imp);
   assert.equal(impView.phase, 'clues');
-  assert.equal(impView.role, 'imposter');
-  assert.equal(impView.word, PROMPTS[0].b, 'the imposter holds the pair word b');
+  assert.equal(impView.role, 'impostor');
+  assert.equal(impView.word, PROMPTS[0].b, 'the impostor holds the pair word b');
   assert.equal('clues' in impView, false, 'no clues before the reveal');
 
   for (const id of crew) {
@@ -128,60 +128,60 @@ test('imposter: ready gate starts the round; only the imposter is flagged (knows
     assert.equal(v.role, 'crew');
     assert.equal(v.word, PROMPTS[0].a, 'the crew all hold the pair word a');
   }
-  // Privacy: the crew word must not appear anywhere in the imposter's payload.
+  // Privacy: the crew word must not appear anywhere in the impostor's payload.
   assert.equal(JSON.stringify(impView).includes(JSON.stringify(PROMPTS[0].a).slice(1, -1)), false,
-    'crew word leaked into the imposter view');
-  assert.equal('imposter' in s.view(crew[0]), false);
-  assert.equal('imposter' in impView, false, 'the imposter list is sent to no one');
+    'crew word leaked into the impostor view');
+  assert.equal('impostor' in s.view(crew[0]), false);
+  assert.equal('impostor' in impView, false, 'the impostor list is sent to no one');
 });
 
-test('imposter: hidden mode - the imposter view is indistinguishable from crew', () => {
-  const { s } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0, settings: { imposterKnows: false } });
+test('impostor: hidden mode - the impostor view is indistinguishable from crew', () => {
+  const { s } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0, settings: { impostorKnows: false } });
   ready(s, 'p1');
   ready(s, 'p2');
   ready(s, 'p3');
 
-  const imp = imposterByWord(s);
+  const imp = impostorByWord(s);
   const crew = crewIds(s, ['p1', 'p2', 'p3']);
   assert.equal(crew.length, 3, 'nobody is flagged in hidden mode');
 
   const impView = s.view(imp);
-  assert.equal(impView.role, 'crew', 'the imposter is told they are crew');
+  assert.equal(impView.role, 'crew', 'the impostor is told they are crew');
   assert.deepEqual(Object.keys(impView).sort(), Object.keys(s.view(crew[0])).sort(),
-    'the imposter view has exactly the same shape as a crew view');
-  // And neither side ever sees the other word (the imposter's own view
+    'the impostor view has exactly the same shape as a crew view');
+  // And neither side ever sees the other word (the impostor's own view
   // legitimately holds their own word).
   assert.equal(JSON.stringify(impView).includes(JSON.stringify(PROMPTS[0].a).slice(1, -1)), false,
-    'crew word leaked into the imposter view');
+    'crew word leaked into the impostor view');
   for (const id of crew.filter((pid) => pid !== imp)) {
     assert.equal(JSON.stringify(s.view(id)).includes(JSON.stringify(PROMPTS[0].b).slice(1, -1)), false,
-      'imposter word leaked into a crew view');
+      'impostor word leaked into a crew view');
   }
 });
 
-test('imposter: which side of the pair the crew gets is randomized', () => {
-  // rng () => 0 keeps the natural order: crew = pair.a, imposter = pair.b
+test('impostor: which side of the pair the crew gets is randomized', () => {
+  // rng () => 0 keeps the natural order: crew = pair.a, impostor = pair.b
   {
     const { s } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0 });
     for (const id of ['p1', 'p2', 'p3']) ready(s, id);
-    const imp = imposterOf(s);
+    const imp = impostorOf(s);
     const crew = crewIds(s, ['p1', 'p2', 'p3']);
     assert.equal(s.view(crew[0]).word, PROMPTS[0].a);
     assert.equal(s.view(imp).word, PROMPTS[0].b);
   }
-  // rng () => 0.5 flips the deal: crew = pair.b, imposter = pair.a
+  // rng () => 0.5 flips the deal: crew = pair.b, impostor = pair.a
   {
     const idx = Math.floor(0.5 * PROMPTS.length); // same pick formula as startGame
     const { s } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0.5 });
     for (const id of ['p1', 'p2', 'p3']) ready(s, id);
-    const imp = imposterOf(s);
+    const imp = impostorOf(s);
     const crew = crewIds(s, ['p1', 'p2', 'p3']);
     assert.equal(s.view(crew[0]).word, PROMPTS[idx].b, 'crew got the flipped side');
-    assert.equal(s.view(imp).word, PROMPTS[idx].a, 'imposter got the other side');
+    assert.equal(s.view(imp).word, PROMPTS[idx].a, 'impostor got the other side');
   }
 });
 
-test('imposter: medium difficulty draws two words of one category', () => {
+test('impostor: medium difficulty draws two words of one category', () => {
   const catOf = new Map();
   for (const p of PROMPTS) {
     catOf.set(p.a.toLowerCase(), p.cat);
@@ -189,7 +189,7 @@ test('imposter: medium difficulty draws two words of one category', () => {
   }
   const { s } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0.5, settings: { difficulty: 'medium' } });
   for (const id of ['p1', 'p2', 'p3']) ready(s, id);
-  const imp = imposterOf(s);
+  const imp = impostorOf(s);
   const crew = crewIds(s, ['p1', 'p2', 'p3']);
   const crewWord = s.view(crew[0]).word;
   const impWord = s.view(imp).word;
@@ -199,11 +199,11 @@ test('imposter: medium difficulty draws two words of one category', () => {
   assert.equal(s.view('p1').settings.difficulty, 'medium');
 });
 
-test('imposter: hard difficulty draws any two words', () => {
+test('impostor: hard difficulty draws any two words', () => {
   const all = new Set(PROMPTS.flatMap((p) => [p.a.toLowerCase(), p.b.toLowerCase()]));
   const { s } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0.5, settings: { difficulty: 'hard' } });
   for (const id of ['p1', 'p2', 'p3']) ready(s, id);
-  const imp = imposterOf(s);
+  const imp = impostorOf(s);
   const crew = crewIds(s, ['p1', 'p2', 'p3']);
   const crewWord = s.view(crew[0]).word;
   const impWord = s.view(imp).word;
@@ -211,14 +211,14 @@ test('imposter: hard difficulty draws any two words', () => {
   assert.ok(all.has(crewWord.toLowerCase()) && all.has(impWord.toLowerCase()), 'both words come from the pack');
 });
 
-test('imposter: category shows above the word on easy/medium, hidden on hard', () => {
+test('impostor: category shows above the word on easy/medium, hidden on hard', () => {
   // easy: the pair's category reaches every seated player
   const { s } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0 });
   for (const id of ['p1', 'p2', 'p3']) ready(s, id);
-  const imp = imposterOf(s);
+  const imp = impostorOf(s);
   const crew = crewIds(s, ['p1', 'p2', 'p3']);
   assert.equal(s.view(crew[0]).category, PROMPTS[0].cat);
-  assert.equal(s.view(imp).category, PROMPTS[0].cat, 'the imposter sees the category too (both words share it)');
+  assert.equal(s.view(imp).category, PROMPTS[0].cat, 'the impostor sees the category too (both words share it)');
 
   // medium: same guarantee, word drawn from a category pool
   const { s: s2 } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0.5, settings: { difficulty: 'medium' } });
@@ -231,7 +231,7 @@ test('imposter: category shows above the word on easy/medium, hidden on hard', (
   for (const id of ['p1', 'p2', 'p3']) assert.equal('category' in s3.view(id), false, `no category in ${id}'s view`);
 });
 
-test('imposter: clue validation and all-at-once reveal', () => {
+test('impostor: clue validation and all-at-once reveal', () => {
   const { s } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0 });
   ready(s, 'p1');
   ready(s, 'p2');
@@ -254,7 +254,7 @@ test('imposter: clue validation and all-at-once reveal', () => {
   assert.deepEqual(clues.map((c) => c.name).sort(), ['P1', 'P2', 'P3']);
 });
 
-test('imposter: one-at-a-time mode takes turns; each clue is public at once', () => {
+test('impostor: one-at-a-time mode takes turns; each clue is public at once', () => {
   const { s } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0, settings: { revealMode: 'one' } });
   for (const id of ['p1', 'p2', 'p3']) ready(s, id);
   assert.equal(s.view('p1').phase, 'turns');
@@ -282,7 +282,7 @@ test('imposter: one-at-a-time mode takes turns; each clue is public at once', ()
   assert.deepEqual(s.view('p1').clues.map((c) => c.clue), ['FIRST', 'SECOND', 'THIRD'], 'clues stay in turn order');
 });
 
-test('imposter: turn timer skips a player who runs out the clock', async () => {
+test('impostor: turn timer skips a player who runs out the clock', async () => {
   const { s } = makeSession([P('p1'), P('p2'), P('p3')], {
     rng: () => 0,
     settings: { revealMode: 'one', clueSeconds: 1 },
@@ -303,13 +303,13 @@ test('imposter: turn timer skips a player who runs out the clock', async () => {
   assert.equal(submitClue(s, first, 'Late'), false, 'no second slot for the skipped player');
 });
 
-test('imposter: the current clue-giver leaving passes the turn', () => {
+test('impostor: the current clue-giver leaving passes the turn', () => {
   const { s } = makeSession([P('p1'), P('p2'), P('p3'), P('p4')], { rng: () => 0, settings: { revealMode: 'one' } });
   for (const id of ['p1', 'p2', 'p3', 'p4']) ready(s, id);
   const first = s.view('p1').turn;
   assert.equal(submitClue(s, first, 'One'), true);
   const second = s.view('p1').turn;
-  s.playerLeft(second); // a crew member leaves mid-turns (rng 0 deals p2 the imposter, who already went)
+  s.playerLeft(second); // a crew member leaves mid-turns (rng 0 deals p2 the impostor, who already went)
   assert.equal(s.view('p1').phase, 'turns', 'the round carries on');
   const third = s.view('p1').turn;
   assert.notEqual(third, second, 'the leaver does not get the turn');
@@ -320,12 +320,12 @@ test('imposter: the current clue-giver leaving passes the turn', () => {
   assert.equal(s.view('p1').clues.length, 3, "the leaver's clue is simply missing");
 });
 
-test('imposter: vote catches the imposter, then last-chance guess', () => {
+test('impostor: vote catches the impostor, then last-chance guess', () => {
   const { s } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0 });
   ready(s, 'p1');
   ready(s, 'p2');
   ready(s, 'p3');
-  const imp = imposterOf(s);
+  const imp = impostorOf(s);
   withClues(s, ['p1', 'p2', 'p3']);
 
   assert.equal(s.action(P('p1'), { action: 'vote', suspect: 'p2' }), false, 'no voting before it is called');
@@ -341,10 +341,10 @@ test('imposter: vote catches the imposter, then last-chance guess', () => {
   assert.equal(s.action(P('p1'), { action: 'vote', suspect: 'p1' }), false, 'no self-vote');
   assert.equal(s.action(P('p1'), { action: 'vote', suspect: 'zz' }), false, 'no unknown suspect');
 
-  // Everyone votes; the two crew members pin the imposter.
+  // Everyone votes; the two crew members pin the impostor.
   const crew = crewIds(s, ['p1', 'p2', 'p3']);
   voteAll(s, ['p1', 'p2', 'p3'], (id) => (id === imp ? crew[0] : imp));
-  assert.equal(s.view('p1').phase, 'guess', 'majority caught the imposter');
+  assert.equal(s.view('p1').phase, 'guess', 'majority caught the impostor');
   assert.equal(s.view('p1').accused, imp);
   assert.equal(s.view(crew[0]).accused, imp, 'everyone sees who is on trial');
   assert.equal('clues' in s.view('p1'), true, 'the clues stay on the board');
@@ -355,23 +355,23 @@ test('imposter: vote catches the imposter, then last-chance guess', () => {
   assert.equal(s.action(P(imp), { action: 'guess', word: PROMPTS[0].a }), true);
   const v = s.view('p1');
   assert.equal(v.phase, 'over');
-  assert.equal(v.result.imposterWon, true, 'the right guess steals the win');
-  assert.equal(v.result.imposterCaught, true);
+  assert.equal(v.result.impostorWon, true, 'the right guess steals the win');
+  assert.equal(v.result.impostorCaught, true);
   assert.equal(v.result.reason, 'caught-right');
   assert.equal(v.result.crewWord, PROMPTS[0].a);
-  assert.equal(v.result.imposterWord, PROMPTS[0].b);
-  assert.equal(v.result.imposter, imp);
+  assert.equal(v.result.impostorWord, PROMPTS[0].b);
+  assert.equal(v.result.impostor, imp);
   assert.deepEqual(v.result.winners, [imp]);
   assert.equal(v.result.clues.length, 3, 'the full clue list is revealed');
 });
 
-test('imposter: wrong guess or giving up - crew wins', () => {
+test('impostor: wrong guess or giving up - crew wins', () => {
   for (const guessAction of [{ action: 'guess', word: 'Totally Wrong' }, { action: 'giveUp' }]) {
     const { s } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0 });
     ready(s, 'p1');
     ready(s, 'p2');
     ready(s, 'p3');
-    const imp = imposterOf(s);
+    const imp = impostorOf(s);
     const crew = crewIds(s, ['p1', 'p2', 'p3']);
     withClues(s, ['p1', 'p2', 'p3']);
     assert.equal(s.action(P('p1'), { action: 'accuse' }), true);
@@ -380,14 +380,14 @@ test('imposter: wrong guess or giving up - crew wins', () => {
     assert.equal(s.action(P(imp), guessAction), true);
     const v = s.view('p1');
     assert.equal(v.phase, 'over');
-    assert.equal(v.result.imposterWon, false);
-    assert.equal(v.result.imposterCaught, true);
+    assert.equal(v.result.impostorWon, false);
+    assert.equal(v.result.impostorCaught, true);
     assert.equal(v.result.reason, 'caught-wrong');
     assert.deepEqual(v.result.winners, crew);
   }
 });
 
-test('imposter: call-the-vote majority - leaver can push it over the line', () => {
+test('impostor: call-the-vote majority - leaver can push it over the line', () => {
   const { s } = makeSession([P('p1'), P('p2'), P('p3'), P('p4')], { rng: () => 0 });
   for (const id of ['p1', 'p2', 'p3', 'p4']) ready(s, id);
   withClues(s, ['p1', 'p2', 'p3', 'p4']);
@@ -405,31 +405,31 @@ test('imposter: call-the-vote majority - leaver can push it over the line', () =
   s2.action(P('p1'), { action: 'accuse' });
   s2.action(P('p2'), { action: 'accuse' });
   assert.equal(s2.view('p1').phase, 'play');
-  s2.playerLeft('p4'); // not the imposter (rng 0 deals p2), 3 seated → 2 needed
+  s2.playerLeft('p4'); // not the impostor (rng 0 deals p2), 3 seated → 2 needed
   assert.equal(s2.view('p1').phase, 'vote', 'the leaver pushed the call over the majority');
 });
 
-test('imposter: wrong or split vote - the imposter escapes', () => {
+test('impostor: wrong or split vote - the impostor escapes', () => {
   // Wrong target (4 players: the crew vote one of their own).
   {
     const { s } = makeSession([P('p1'), P('p2'), P('p3'), P('p4')], { rng: () => 0 });
     for (const id of ['p1', 'p2', 'p3', 'p4']) ready(s, id);
-    const imp = imposterOf(s);
+    const imp = impostorOf(s);
     withClues(s, ['p1', 'p2', 'p3', 'p4']);
     assert.equal(s.action(P('p1'), { action: 'accuse' }), true);
     assert.equal(s.action(P('p2'), { action: 'accuse' }), true);
     assert.equal(s.action(P('p3'), { action: 'accuse' }), true, 'majority starts the vote');
     const others = ['p1', 'p2', 'p3', 'p4'].filter((id) => id !== imp);
     // Everyone votes others[0] (who votes others[1] — no self-votes); that is
-    // a crew member with the most votes → imposter wins.
+    // a crew member with the most votes → impostor wins.
     voteAll(s, ['p1', 'p2', 'p3', 'p4'], (id) => (id === others[0] ? others[1] : others[0]));
     const v = s.view('p1');
     assert.equal(v.phase, 'over');
-    assert.equal(v.result.imposterWon, true);
+    assert.equal(v.result.impostorWon, true);
     assert.equal(v.result.reason, 'wrong');
     assert.deepEqual(v.result.winners, [imp]);
   }
-  // Split vote → the imposter slips away too.
+  // Split vote → the impostor slips away too.
   {
     const { s } = makeSession([P('p1'), P('p2'), P('p3'), P('p4')], { rng: () => 0 });
     for (const id of ['p1', 'p2', 'p3', 'p4']) ready(s, id);
@@ -444,12 +444,12 @@ test('imposter: wrong or split vote - the imposter escapes', () => {
     });
     const v = s.view('p1');
     assert.equal(v.phase, 'over');
-    assert.equal(v.result.imposterWon, true);
+    assert.equal(v.result.impostorWon, true);
     assert.equal(v.result.reason, 'split');
   }
 });
 
-test('imposter: clue timer fires with missing clues, straight to discussion', async () => {
+test('impostor: clue timer fires with missing clues, straight to discussion', async () => {
   const { s } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0, settings: { clueSeconds: 1 } });
   ready(s, 'p1');
   ready(s, 'p2');
@@ -461,35 +461,35 @@ test('imposter: clue timer fires with missing clues, straight to discussion', as
   assert.deepEqual(s.view('p1').clues[0].clue, 'LATE', 'clues are stored sanitized (uppercased)');
 });
 
-test('imposter: round timer runs the imposter out', async () => {
+test('impostor: round timer runs the impostor out', async () => {
   const { s } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0, roundSeconds: 0.2 });
   ready(s, 'p1');
   ready(s, 'p2');
   ready(s, 'p3');
   const v = await until(() => (s.view('p1').phase === 'over' ? s.view('p1') : null));
-  assert.equal(v.result.imposterWon, true);
+  assert.equal(v.result.impostorWon, true);
   assert.equal(v.result.reason, 'time');
 });
 
-test('imposter: the imposter leaving hands the crew the win', () => {
+test('impostor: the impostor leaving hands the crew the win', () => {
   const { s } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0 });
   ready(s, 'p1');
   ready(s, 'p2');
   ready(s, 'p3');
-  const imp = imposterOf(s);
+  const imp = impostorOf(s);
   const crew = crewIds(s, ['p1', 'p2', 'p3']);
   s.playerLeft(imp);
   const v = s.view('p1');
   assert.equal(v.phase, 'over');
-  assert.equal(v.result.imposterWon, false);
+  assert.equal(v.result.impostorWon, false);
   assert.equal(v.result.reason, 'fled');
   assert.deepEqual(v.result.winners, crew);
 });
 
-test('imposter: a crew leaver during clues does not stall the round', () => {
+test('impostor: a crew leaver during clues does not stall the round', () => {
   const { s } = makeSession([P('p1'), P('p2'), P('p3'), P('p4')], { rng: () => 0 });
   for (const id of ['p1', 'p2', 'p3', 'p4']) ready(s, id);
-  const imp = imposterOf(s);
+  const imp = impostorOf(s);
   const crew = crewIds(s, ['p1', 'p2', 'p3', 'p4']);
   s.playerLeft(crew[0]); // one crew member leaves before submitting
   const remaining = crew.slice(1);
@@ -499,12 +499,12 @@ test('imposter: a crew leaver during clues does not stall the round', () => {
   assert.equal(s.view('p1').clues.length, 3, "the leaver's missing clue just isn't there");
 });
 
-test('imposter: too few players aborts the round', () => {
+test('impostor: too few players aborts the round', () => {
   const { s, ended, aborted } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0 });
   ready(s, 'p1');
   ready(s, 'p2');
   ready(s, 'p3');
-  const imp = imposterOf(s);
+  const imp = impostorOf(s);
   const crew = crewIds(s, ['p1', 'p2', 'p3']);
   s.playerLeft(crew[0]); // 2 players left — below the minimum
   assert.equal(ended(), true);
@@ -512,15 +512,15 @@ test('imposter: too few players aborts the round', () => {
   assert.equal(imp !== null, true);
 });
 
-test('imposter: a reconnecting player gets their seat and word back', () => {
+test('impostor: a reconnecting player gets their seat and word back', () => {
   const { s } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0 });
   ready(s, 'p1');
   ready(s, 'p2');
   ready(s, 'p3');
-  const imp = imposterOf(s);
+  const imp = impostorOf(s);
   const before = s.view(imp).word;
   s.playerLeft(imp);
-  // (an imposter leaving ends the round — reconnect into a fresh round instead)
+  // (an impostor leaving ends the round — reconnect into a fresh round instead)
   const { s: s2 } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0 });
   for (const id of ['p1', 'p2', 'p3']) ready(s2, id);
   const crew = crewIds(s2, ['p1', 'p2', 'p3']);

@@ -1,5 +1,5 @@
-// Imposter - questions client UI. Same deal as Imposter - clues (everyone a
-// word, the imposter a different one) but instead of clues the table takes
+// Impostor - questions client UI. Same deal as Impostor - clues (everyone a
+// word, the impostor a different one) but instead of clues the table takes
 // turns asking each other questions. With "typed Q&A" on, the question and
 // the answer are written on the board for everyone; with it off the board
 // only tracks whose turn it is and who is on the spot — the table talks over
@@ -11,7 +11,7 @@ import { celebrate } from '../celebrate.js';
 // unlike the one-word clue/guess fields). Strips control characters.
 const filterSentence = (value, max = 140) => value.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, max);
 
-export class ImposterQUi extends TableUi {
+export class ImpostorQUi extends TableUi {
   qDraft = ''; // in-progress question, survives other players' re-renders
   aDraft = ''; // in-progress answer
   _draftKind = null; // which input ('q' | 'a') had focus before the wipe
@@ -67,13 +67,13 @@ export class ImposterQUi extends TableUi {
         { v: 'medium', label: 'Medium — same category' },
         { v: 'hard', label: 'Hard — anything goes' },
       ], s.difficulty || 'easy', send('difficulty')) },
-      { label: 'Imposter knows?', control: selectControl([
+      { label: 'Impostor knows?', control: selectControl([
         { v: 'yes', label: 'Yes — they must bluff' }, { v: 'no', label: 'No — nobody knows' },
-      ], s.imposterKnows ? 'yes' : 'no', (v) => send('imposterKnows')(v === 'yes')) },
+      ], s.impostorKnows ? 'yes' : 'no', (v) => send('impostorKnows')(v === 'yes')) },
     ];
     return settingsScreen({
-      title: '🕵️ Imposter - questions — table settings',
-      subtitle: 'Everyone gets a secret word — the imposter gets a different one. Take turns asking questions, then discuss and vote.',
+      title: '🕵️ Impostor - questions — table settings',
+      subtitle: 'Everyone gets a secret word — the impostor gets a different one. Take turns asking questions, then discuss and vote.',
       rows,
       ready: {
         ids: Object.keys(state.ready || {}),
@@ -88,7 +88,7 @@ export class ImposterQUi extends TableUi {
   // ---------- questions phase ----------
 
   buildQuestions(state) {
-    const box = el('div', 'tbl table imposter');
+    const box = el('div', 'tbl table impostor');
     const head = el('div', 'tbl-head');
     head.appendChild(el('h2', 'tbl-title', 'The questions — one at a time'));
     head.appendChild(this.timerNode(state));
@@ -171,7 +171,7 @@ export class ImposterQUi extends TableUi {
     actions.appendChild(el('span', 'tbl-ready-status', `${called.length}/${needed} called for the vote`));
     box.appendChild(actions);
     box.appendChild(el('p', 'im-hint',
-      'Discuss out loud or in the chat: whose answers don\'t add up? When half the table calls the vote, the imposter vote starts.'));
+      'Discuss out loud or in the chat: whose answers don\'t add up? When half the table calls the vote, the impostor vote starts.'));
     return box;
   }
 
@@ -259,9 +259,9 @@ export class ImposterQUi extends TableUi {
       card.appendChild(el('p', 'im-card-sub', 'You joined mid-round — next game you get a word.'));
       return card;
     }
-    if (state.role === 'imposter') {
+    if (state.role === 'impostor') {
       const card = el('div', 'im-card spy');
-      card.appendChild(el('div', 'im-card-role', 'YOU ARE THE IMPOSTER'));
+      card.appendChild(el('div', 'im-card-role', 'YOU ARE THE IMPOSTOR'));
       card.appendChild(el('div', 'im-card-kicker', 'Your word is'));
       if (state.category) card.appendChild(el('div', 'im-card-cat', 'Category: ' + state.category));
       card.appendChild(el('div', 'im-card-word', state.word));
@@ -313,9 +313,9 @@ export class ImposterQUi extends TableUi {
   // ---------- vote phase ----------
 
   buildVote(state) {
-    const box = el('div', 'tbl table imposter');
+    const box = el('div', 'tbl table impostor');
     const head = el('div', 'tbl-head');
-    head.appendChild(el('h2', 'tbl-title', 'Vote — who is the imposter?'));
+    head.appendChild(el('h2', 'tbl-title', 'Vote — who is the impostor?'));
     head.appendChild(this.timerNode(state));
     box.appendChild(head);
 
@@ -345,7 +345,7 @@ export class ImposterQUi extends TableUi {
 
     box.appendChild(el('p', 'tbl-note', state.myVote
       ? 'Vote in — click another player to change it.'
-      : 'Click whoever you think the imposter is. Most votes wins; a tie lets the imposter escape.'));
+      : 'Click whoever you think the impostor is. Most votes wins; a tie lets the impostor escape.'));
     const wrap = el('div', 'sf-voted');
     wrap.appendChild(pipsRow(state.voted || [], lookups));
     const count = (state.players || []).length;
@@ -357,10 +357,10 @@ export class ImposterQUi extends TableUi {
   // ---------- guess phase ----------
 
   buildGuess(state) {
-    const box = el('div', 'tbl table imposter');
+    const box = el('div', 'tbl table impostor');
     const caughtMe = state.accused === this.api.me;
     const head = el('div', 'tbl-head');
-    head.appendChild(el('h2', 'tbl-title', caughtMe ? 'Caught! One guess…' : 'The imposter has been caught!'));
+    head.appendChild(el('h2', 'tbl-title', caughtMe ? 'Caught! One guess…' : 'The impostor has been caught!'));
     head.appendChild(this.timerNode(state));
     box.appendChild(head);
 
@@ -397,7 +397,7 @@ export class ImposterQUi extends TableUi {
       box.appendChild(actions);
     } else {
       box.appendChild(el('p', 'tbl-note',
-        `${this.api.nameOf(state.accused) || 'The imposter'} gets one guess at the crew's word — a correct guess steals the win.`));
+        `${this.api.nameOf(state.accused) || 'The impostor'} gets one guess at the crew's word — a correct guess steals the win.`));
       box.appendChild(el('div', 'sf-waiting', '⏳'));
     }
     return box;
@@ -407,24 +407,24 @@ export class ImposterQUi extends TableUi {
 
   buildOver(state) {
     const r = state.result || {};
-    celebrate(r.winners, this.api.me, 'imposterq');
-    const box = el('div', 'tbl over imposter');
-    const title = el('h2', 'tbl-title ' + (r.imposterWon ? 'lose' : 'win'));
-    title.textContent = r.imposterWon
-      ? (r.imposterCaught ? '💀 Caught — but the imposter guessed it!' : '💀 The imposter got away')
-      : '🎉 The imposter was caught!';
+    celebrate(r.winners, this.api.me, 'impostorq');
+    const box = el('div', 'tbl over impostor');
+    const title = el('h2', 'tbl-title ' + (r.impostorWon ? 'lose' : 'win'));
+    title.textContent = r.impostorWon
+      ? (r.impostorCaught ? '💀 Caught — but the impostor guessed it!' : '💀 The impostor got away')
+      : '🎉 The impostor was caught!';
     box.appendChild(title);
 
-    if (r.imposterCaught) {
+    if (r.impostorCaught) {
       const line = el('p', 'tbl-sub');
-      line.textContent = r.imposterWon
-        ? `The imposter nailed it — the crew's word was indeed ${r.crewWord}.`
+      line.textContent = r.impostorWon
+        ? `The impostor nailed it — the crew's word was indeed ${r.crewWord}.`
         : r.guess
-          ? `The imposter guessed “${r.guess}” — wrong. The crew's word was ${r.crewWord}.`
-          : `The imposter gave up. The crew's word was ${r.crewWord}.`;
+          ? `The impostor guessed “${r.guess}” — wrong. The crew's word was ${r.crewWord}.`
+          : `The impostor gave up. The crew's word was ${r.crewWord}.`;
       box.appendChild(line);
     } else {
-      box.appendChild(el('p', 'tbl-sub', 'The vote (or the clock) never found the imposter.'));
+      box.appendChild(el('p', 'tbl-sub', 'The vote (or the clock) never found the impostor.'));
     }
 
     const lookups = this.lookups();
@@ -434,8 +434,8 @@ export class ImposterQUi extends TableUi {
     crew.appendChild(el('div', 'im-word', r.crewWord));
     words.appendChild(crew);
     const imp = el('div', 'im-word-box spy');
-    imp.appendChild(el('div', 'sf-kicker', 'Imposter word'));
-    imp.appendChild(el('div', 'im-word', r.imposterWord));
+    imp.appendChild(el('div', 'sf-kicker', 'Impostor word'));
+    imp.appendChild(el('div', 'im-word', r.impostorWord));
     words.appendChild(imp);
     box.appendChild(words);
     if (r.category) box.appendChild(el('p', 'im-cat', `Category: ${r.category}`));
@@ -457,13 +457,13 @@ export class ImposterQUi extends TableUi {
     box.appendChild(qaWrap);
 
     const spyRow = el('div', 'sf-reveal-row');
-    spyRow.appendChild(el('span', 'sf-kicker', 'The imposter:'));
-    spyRow.appendChild(pipsRow([r.imposter].filter(Boolean), lookups));
-    spyRow.appendChild(el('span', 'sf-reveal-name', lookups.nameOf(r.imposter) || '?'));
+    spyRow.appendChild(el('span', 'sf-kicker', 'The impostor:'));
+    spyRow.appendChild(pipsRow([r.impostor].filter(Boolean), lookups));
+    spyRow.appendChild(el('span', 'sf-reveal-name', lookups.nameOf(r.impostor) || '?'));
     box.appendChild(spyRow);
 
     const winRow = el('div', 'sf-reveal-row');
-    winRow.appendChild(el('span', 'sf-kicker', r.imposterWon ? 'Winner (imposter):' : 'Winners (crew):'));
+    winRow.appendChild(el('span', 'sf-kicker', r.impostorWon ? 'Winner (impostor):' : 'Winners (crew):'));
     winRow.appendChild(pipsRow(r.winners || [], lookups));
     box.appendChild(winRow);
 

@@ -9,8 +9,8 @@ import { UnoUi } from './uno.js';
 import { LiarsDiceUi } from './liarsdice.js';
 import { BomberUi } from './bomber.js';
 import { MafiaUi } from './mafia.js';
-import { ImposterUi } from './imposter.js';
-import { ImposterQUi } from './imposterq.js';
+import { ImpostorUi } from './impostor.js';
+import { ImpostorQUi } from './impostorq.js';
 import { SecretHitlerUi } from './secrethitler.js';
 import { GridRushUi } from './gridrush.js';
 import { FreeDrawUi } from './freedraw.js';
@@ -20,7 +20,7 @@ import { ScattergoriesUi } from './scattergories.js';
 import { DodgeballUi } from './dodgeball.js';
 import { CodenamesUi } from './codenames.js';
 import { LetterJamUi } from './letterjam.js';
-import { ImpPosterUi } from './impposter.js';
+import { ImpPosterUi } from './imp-poster.js';
 
 export const GAME_UIS = {
   hangman: HangmanUi,
@@ -32,8 +32,8 @@ export const GAME_UIS = {
   liarsdice: LiarsDiceUi,
   bomber: BomberUi,
   mafia: MafiaUi,
-  imposter: ImposterUi,
-  imposterq: ImposterQUi,
+  impostor: ImpostorUi,
+  impostorq: ImpostorQUi,
   secrethitler: SecretHitlerUi,
   gridrush: GridRushUi,
   freedraw: FreeDrawUi,
@@ -43,5 +43,5 @@ export const GAME_UIS = {
   dodgeball: DodgeballUi,
   codenames: CodenamesUi,
   letterjam: LetterJamUi,
-  impposter: ImpPosterUi,
+  'imp-poster': ImpPosterUi,
 };

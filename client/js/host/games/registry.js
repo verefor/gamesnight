@@ -9,8 +9,8 @@ import * as gofish from './gofish.js';
 import * as uno from './uno.js';
 import * as bomber from './bomber.js';
 import * as mafia from './mafia.js';
-import * as imposter from './imposter.js';
-import * as imposterq from './imposterq.js';
+import * as impostor from './impostor.js';
+import * as impostorq from './impostorq.js';
 import * as secrethitler from './secrethitler.js';
 import * as gridrush from './gridrush.js';
 import * as freedraw from './freedraw.js';
@@ -21,9 +21,9 @@ import * as liarsdice from './liarsdice.js';
 import * as dodgeball from './dodgeball.js';
 import * as codenames from './codenames.js';
 import * as letterjam from './letterjam.js';
-import * as impposter from './impposter.js';
+import * as impPoster from './imp-poster.js';
 
-const modules = [hangman, boggle, blackjack, poker, gofish, uno, liarsdice, bomber, mafia, imposter, imposterq, secrethitler, gridrush, freedraw, articulate, dobble, scattergories, dodgeball, codenames, letterjam, impposter];
+const modules = [hangman, boggle, blackjack, poker, gofish, uno, liarsdice, bomber, mafia, impostor, impostorq, secrethitler, gridrush, freedraw, articulate, dobble, scattergories, dodgeball, codenames, letterjam, impPoster];
 
 export const GAMES = new Map(modules.map((m) => [m.meta.id, m]));
 

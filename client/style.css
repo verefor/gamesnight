@@ -989,7 +989,7 @@ button:hover { filter: brightness(1.08); }
 .ip-vote.selected { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(230, 57, 70, 0.2); }
 .ip-vote .pip { width: 12px; height: 12px; flex: none; }
 .ip-reason { margin: 0; color: var(--muted); font-size: 14px; max-width: 520px; }
-/* The caught imposter's guess row sits in the stretched action zone — center it. */
+/* The caught impostor's guess row sits in the stretched action zone — center it. */
 .iposter .gp-guessrow { margin: 0 auto; }
 .iposter .tbl-actions { justify-content: center; }
 
@@ -1076,7 +1076,7 @@ button:hover { filter: brightness(1.08); }
   .tbl-chip { width: 46px; height: 46px; }
 }
 
-/* ---------- shared card/suspect styles (used by mafia + imposter) ---------- */
+/* ---------- shared card/suspect styles (used by mafia + impostor) ---------- */
 .sf-card {
   max-width: 520px; width: 100%; margin: 0 auto; padding: 22px 26px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
@@ -1121,7 +1121,7 @@ button:hover { filter: brightness(1.08); }
   padding: 4px 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.05);
 }
 
-/* ---------- imposter (shares the card/suspect styles above) ---------- */
+/* ---------- impostor (shares the card/suspect styles above) ---------- */
 .im-card {
   max-width: 520px; width: 100%; margin: 0 auto; padding: 22px 26px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
@@ -1168,7 +1168,7 @@ button.im-clue { font: inherit; cursor: pointer; width: auto; }
 .im-reveal { display: flex; flex-direction: column; gap: 6px; align-items: center; margin: 10px 0; }
 .im-reveal-row { display: flex; align-items: center; gap: 8px; justify-content: center; flex-wrap: wrap; }
 
-/* ---------- imposter - questions (shares the card/suspect/clue styles above) ---------- */
+/* ---------- impostor - questions (shares the card/suspect/clue styles above) ---------- */
 .imq-qa { display: flex; flex-direction: column; gap: 6px; align-items: center; max-width: 720px; margin: 10px auto 0; }
 .imq-row { max-width: 100%; }
 .imq-arrow { color: var(--muted); font-weight: 800; }

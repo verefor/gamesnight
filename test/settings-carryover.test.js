@@ -26,19 +26,19 @@ function makeRoom(ids) {
 
 test('settings carryover: play again keeps the previous round settings', () => {
   const gm = new GameManager({ room: makeRoom(['p1', 'p2', 'p3']) });
-  gm.start('imposter');
+  gm.start('impostor');
   assert.equal(gm.session.view('p1').settings.revealMode, 'all', 'defaults on the first round');
 
   // The table configures the round.
-  gm.action({ id: 'p1' }, { action: 'setSettings', settings: { revealMode: 'one', imposterKnows: false, clueSeconds: 30 } });
+  gm.action({ id: 'p1' }, { action: 'setSettings', settings: { revealMode: 'one', impostorKnows: false, clueSeconds: 30 } });
   assert.equal(gm.session.view('p1').settings.revealMode, 'one');
 
   // Round ends naturally → "play again" keeps the settings.
   gm.endGame();
   assert.equal(gm.phase, 'ended');
-  gm.start('imposter'); // the rematch path (maybeResolveEnd → start)
+  gm.start('impostor'); // the rematch path (maybeResolveEnd → start)
   assert.equal(gm.session.view('p1').settings.revealMode, 'one', 'reveal mode carried over');
-  assert.equal(gm.session.view('p1').settings.imposterKnows, false, 'imposterKnows carried over');
+  assert.equal(gm.session.view('p1').settings.impostorKnows, false, 'impostorKnows carried over');
   assert.equal(gm.session.view('p1').settings.clueSeconds, 30, 'clue timer carried over');
   assert.equal(gm.session.view('p1').settings.roundMinutes, 8, 'untouched keys keep their defaults');
   assert.equal(gm.session.view('p1').phase, 'settings', 'the fresh round still starts at the settings screen');
@@ -51,8 +51,8 @@ test('settings carryover: survives the lobby, other games unaffected, aborts kee
   gm.endGame();
 
   // A different game does not inherit another game's settings.
-  gm.start('imposter');
-  assert.equal(gm.session.view('p1').settings.revealMode, 'all', 'imposter starts from defaults');
+  gm.start('impostor');
+  assert.equal(gm.session.view('p1').settings.revealMode, 'all', 'impostor starts from defaults');
 
   // Back to the lobby, then re-vote the SAME game: config still there.
   gm.action({ id: 'p1' }, { action: 'setSettings', settings: { revealMode: 'one' } });
@@ -75,11 +75,11 @@ test('settings carryover: survives the lobby, other games unaffected, aborts kee
 test('settings carryover: saved values are re-clamped, garbage keys dropped', () => {
   const gm = new GameManager({ room: makeRoom(['p1', 'p2', 'p3']) });
   // Simulate stale/corrupt saved state (e.g. from an older version).
-  gm.lastSettings.set('imposter', { revealMode: 'bogus', nonsense: 1, roundMinutes: 99, imposterKnows: 'no' });
-  gm.start('imposter');
+  gm.lastSettings.set('impostor', { revealMode: 'bogus', nonsense: 1, roundMinutes: 99, impostorKnows: 'no' });
+  gm.start('impostor');
   const s = gm.session.view('p1').settings;
   assert.equal(s.revealMode, 'all', 'invalid reveal mode falls back');
   assert.equal(s.roundMinutes, 30, 'out-of-range values clamped');
-  assert.equal(s.imposterKnows, false, 'valid values still applied');
+  assert.equal(s.impostorKnows, false, 'valid values still applied');
   assert.equal('nonsense' in s, false, 'unknown keys dropped');
 });

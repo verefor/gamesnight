@@ -1,24 +1,24 @@
 // Imp-poster: "A Fake Artist Goes to New York" on a shared canvas. A random
-// word is dealt to everyone EXCEPT the imposter, who is told only that they
-// are the imposter. Players take turns drawing a single line (one continuous
+// word is dealt to everyone EXCEPT the impostor, who is told only that they
+// are the impostor. Players take turns drawing a single line (one continuous
 // stroke) in their own player color — two passes around the table. Every
 // stroke is attributed by color, so the picture itself is the evidence. When
-// everyone has gone twice, the table votes: catch the imposter and they get
+// everyone has gone twice, the table votes: catch the impostor and they get
 // one last chance to guess the word and steal the win; miss (or tie) and the
-// imposter gets away.
+// impostor gets away.
 //
 // Privacy: the word lives only in this session's memory and is sent in a
-// player's view ONLY to crew members. The imposter's view carries no word at
-// all; the imposter's identity is sent to no one until the results screen.
+// player's view ONLY to crew members. The impostor's view carries no word at
+// all; the impostor's identity is sent to no one until the results screen.
 // Strokes are enforced to the drawer's own player color (and brush-only), so
 // the picture's color attribution can't be faked.
 import { drawWordList } from '../data.js';
 import { clampInt, shuffle, sanitizeSecretWord, GameTimer, ReadyGate } from './shared.js';
 
 export const meta = {
-  id: 'impposter',
+  id: 'imp-poster',
   name: 'Imp-poster',
-  desc: 'Fake Artist: everyone but the imposter sees the secret word. Draw ONE line each, twice around the table, then vote out the fake.',
+  desc: 'Fake Artist: everyone but the impostor sees the secret word. Draw ONE line each, twice around the table, then vote out the fake.',
   category: 'drawing',
   minPlayers: 3,
   maxPlayers: 12,
@@ -37,7 +37,7 @@ export function clampSettings(patch, prev = DEFAULT_SETTINGS) {
 }
 
 const VOTE_SECONDS = 60; // voting window; abstentions count when it expires
-const GUESS_SECONDS = 30; // the caught imposter's last-chance window
+const GUESS_SECONDS = 30; // the caught impostor's last-chance window
 
 // Stroke plumbing — same limits as Free Draw / Art-iculate (see freedraw.js).
 const BATCH_POINTS = 32;
@@ -67,10 +67,10 @@ class ImpPoster {
     this.turnPtr = -1;        // index into queue of the current turn
     this.turn = null;         // current drawer
     this.gone = new Map();    // id -> completed turns (0–2)
-    this.imposter = null;     // player id; secret until the round is over
+    this.impostor = null;     // player id; secret until the round is over
     this.word = null;         // secret; crew views only
     this.votes = new Map();   // voter id -> suspect id
-    this.accused = null;      // the caught imposter during guess
+    this.accused = null;      // the caught impostor during guess
     this.result = null;
     this.names = new Map();   // id -> last known name (results screen)
     // canvas state (see freedraw.js — strokes only: no fills, no undo)
@@ -128,7 +128,7 @@ class ImpPoster {
     this.seated = new Set(this.order);
     this.everSeated = new Set(this.order);
     for (const p of roster) this.names.set(p.id, p.name);
-    this.imposter = this.order[Math.floor(this.rng() * this.order.length)];
+    this.impostor = this.order[Math.floor(this.rng() * this.order.length)];
     if (!this.wordPool.length) return this.ctx.abort('Imp-poster cancelled — no words loaded.');
     this.word = this.wordPool[Math.floor(this.rng() * this.wordPool.length)];
     // Everyone draws exactly twice: one pass, then the same order again.
@@ -323,10 +323,10 @@ class ImpPoster {
       } else if (n === topN) tie = true;
     }
     if (!top || tie) {
-      return this.finish({ imposterWon: true, imposterCaught: false, reason: 'split' });
+      return this.finish({ impostorWon: true, impostorCaught: false, reason: 'split' });
     }
-    if (top !== this.imposter) {
-      return this.finish({ imposterWon: true, imposterCaught: false, reason: 'wrong' });
+    if (top !== this.impostor) {
+      return this.finish({ impostorWon: true, impostorCaught: false, reason: 'wrong' });
     }
     // Caught! One last chance to guess the word.
     this.accused = top;
@@ -336,7 +336,7 @@ class ImpPoster {
       secs * 1000,
       () => this.phase === 'guess',
       () => {
-        this.finish({ imposterWon: false, imposterCaught: true, reason: 'caught-wrong' });
+        this.finish({ impostorWon: false, impostorCaught: true, reason: 'caught-wrong' });
         this.ctx.sendViews();
       },
     );
@@ -349,36 +349,36 @@ class ImpPoster {
     const guess = sanitizeSecretWord(msg.word);
     if (!guess) return false;
     if (normalize(guess) === normalize(this.word)) {
-      this.finish({ imposterWon: true, imposterCaught: true, reason: 'caught-right', guess });
+      this.finish({ impostorWon: true, impostorCaught: true, reason: 'caught-right', guess });
     } else {
-      this.finish({ imposterWon: false, imposterCaught: true, reason: 'caught-wrong', guess: guess.slice(0, 40) });
+      this.finish({ impostorWon: false, impostorCaught: true, reason: 'caught-wrong', guess: guess.slice(0, 40) });
     }
     return true;
   }
 
   actionGiveUp(player) {
     if (this.phase !== 'guess' || player.id !== this.accused) return false;
-    this.finish({ imposterWon: false, imposterCaught: true, reason: 'caught-wrong' });
+    this.finish({ impostorWon: false, impostorCaught: true, reason: 'caught-wrong' });
     return true;
   }
 
   // ---------- end ----------
 
-  finish({ imposterWon, imposterCaught, reason, guess = null }) {
+  finish({ impostorWon, impostorCaught, reason, guess = null }) {
     if (this.phase === 'over') return;
     this.lineTimer.clear();
     this.voteTimer.clear();
     this.guessTimer.clear();
-    const winners = imposterWon
-      ? [this.imposter]
-      : [...this.seated].filter((id) => id !== this.imposter);
+    const winners = impostorWon
+      ? [this.impostor]
+      : [...this.seated].filter((id) => id !== this.impostor);
     this.result = {
-      imposterWon,
-      imposterCaught,
+      impostorWon,
+      impostorCaught,
       reason,
       guess,
       word: this.word,
-      imposter: this.imposter,
+      impostor: this.impostor,
       winners,
     };
     this.phase = 'over';
@@ -421,13 +421,13 @@ class ImpPoster {
     for (const [voter, target] of [...this.votes]) {
       if (target === id) this.votes.delete(voter); // can't catch a departed player
     }
-    // The imposter leaving ends the round — the crew wins by default.
-    if (id === this.imposter) {
-      return this.finish({ imposterWon: false, imposterCaught: false, reason: 'fled' });
+    // The impostor leaving ends the round — the crew wins by default.
+    if (id === this.impostor) {
+      return this.finish({ impostorWon: false, impostorCaught: false, reason: 'fled' });
     }
-    // So does the caught imposter fleeing mid-guess.
+    // So does the caught impostor fleeing mid-guess.
     if (this.phase === 'guess' && id === this.accused) {
-      return this.finish({ imposterWon: false, imposterCaught: false, reason: 'fled' });
+      return this.finish({ impostorWon: false, impostorCaught: false, reason: 'fled' });
     }
     if (this.seated.size < meta.minPlayers) {
       return this.ctx.abort('Imp-poster cancelled — too few players left.');
@@ -450,8 +450,8 @@ class ImpPoster {
   // ---------- per-player view ----------
 
   // A player is sent ONLY their own role. Crew members get the word; the
-  // imposter gets none (they know only that they are the imposter). The
-  // imposter's identity is sent to no one until the round is over.
+  // impostor gets none (they know only that they are the impostor). The
+  // impostor's identity is sent to no one until the round is over.
   view(id) {
     const base = {
       game: meta.id,
@@ -478,12 +478,12 @@ class ImpPoster {
       strokes: this.strokes,
       undoes: this.undoes,
       gone: Object.fromEntries(this.gone),
-      role: !isSeated ? 'spectator' : id === this.imposter ? 'imposter' : 'crew',
+      role: !isSeated ? 'spectator' : id === this.impostor ? 'impostor' : 'crew',
       deadline: 0,
     };
     // Crew members keep seeing the word while they draw, vote and watch the
-    // caught imposter guess; the imposter never does.
-    if (isSeated && id !== this.imposter) out.word = this.word;
+    // caught impostor guess; the impostor never does.
+    if (isSeated && id !== this.impostor) out.word = this.word;
     if (this.phase === 'drawing') {
       out.myTurn = this.turn === id && isSeated;
       out.lineIndex = this.turnPtr + 1;

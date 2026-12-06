@@ -1,9 +1,9 @@
 // Imp-poster client: Fake Artist on a shared canvas. Everyone but the
-// imposter sees the secret word; on your turn you draw exactly ONE line
+// impostor sees the secret word; on your turn you draw exactly ONE line
 // (one continuous stroke) in your own player color — the canvas locks to it
 // so every stroke is attributed. Releasing the line ends your turn; after
 // two passes around the table the picture freezes and the table votes.
-// The caught imposter gets one guess at the word to steal the win.
+// The caught impostor gets one guess at the word to steal the win.
 //
 // The canvas engine is the shared drawing engine (drawcanvas.js): strokes
 // stream as `gameEvent` broadcasts, full views only on turn/vote changes and
@@ -86,11 +86,11 @@ export class ImpPosterUi extends DrawCanvas {
       ];
       this.root.appendChild(settingsScreen({
         title: '🕵️ Imp-poster — table settings',
-        subtitle: 'Everyone gets the secret word except the imposter. Draw ONE line each, twice around the table, then vote out the fake.',
+        subtitle: 'Everyone gets the secret word except the impostor. Draw ONE line each, twice around the table, then vote out the fake.',
         rows,
         notes: [
-          { title: 'How it plays', text: 'Every player sees the word — except one imposter, who must fake it. On your turn you draw a single line in your own color; the picture builds up stroke by stroke, and the colors show who drew what.' },
-          { title: 'The vote', text: 'After everyone has drawn twice, vote on who the imposter is. Catch them and they get one guess at the word — a correct guess steals the win.' },
+          { title: 'How it plays', text: 'Every player sees the word — except one impostor, who must fake it. On your turn you draw a single line in your own color; the picture builds up stroke by stroke, and the colors show who drew what.' },
+          { title: 'The vote', text: 'After everyone has drawn twice, vote on who the impostor is. Catch them and they get one guess at the word — a correct guess steals the win.' },
         ],
         ready: {
           ids: Object.keys(state.ready || {}),
@@ -114,13 +114,13 @@ export class ImpPosterUi extends DrawCanvas {
       this.root.textContent = '';
       this.shell = null; // a rematch rebuilds the live shell from scratch
       const r = state.result || {};
-      celebrate(r.winners, this.api.me, 'impposter');
+      celebrate(r.winners, this.api.me, 'imp-poster');
       const win = (r.winners || []).includes(this.api.me);
       const box = el('div', 'iposter over');
       const title = el('h2', 'gp-title ' + (win ? 'win' : 'lose'));
-      title.textContent = r.imposterWon
-        ? (r.imposterCaught ? '💀 Caught — but the imposter guessed it!' : '💀 The imposter got away')
-        : '🎉 The imposter was caught!';
+      title.textContent = r.impostorWon
+        ? (r.impostorCaught ? '💀 Caught — but the impostor guessed it!' : '💀 The impostor got away')
+        : '🎉 The impostor was caught!';
       box.appendChild(title);
 
       const line = el('p', 'ip-reason');
@@ -136,13 +136,13 @@ export class ImpPosterUi extends DrawCanvas {
       box.appendChild(words);
 
       const spyRow = el('div', 'sf-reveal-row');
-      spyRow.appendChild(el('span', 'sf-kicker', 'The imposter:'));
-      spyRow.appendChild(pipsRow([r.imposter].filter(Boolean), lookups));
-      spyRow.appendChild(el('span', 'sf-reveal-name', this.api.nameOf(r.imposter) || '?'));
+      spyRow.appendChild(el('span', 'sf-kicker', 'The impostor:'));
+      spyRow.appendChild(pipsRow([r.impostor].filter(Boolean), lookups));
+      spyRow.appendChild(el('span', 'sf-reveal-name', this.api.nameOf(r.impostor) || '?'));
       box.appendChild(spyRow);
 
       const winRow = el('div', 'sf-reveal-row');
-      winRow.appendChild(el('span', 'sf-kicker', r.imposterWon ? 'Winner (imposter):' : 'Winners (crew):'));
+      winRow.appendChild(el('span', 'sf-kicker', r.impostorWon ? 'Winner (impostor):' : 'Winners (crew):'));
       winRow.appendChild(pipsRow(r.winners || [], lookups));
       box.appendChild(winRow);
 
@@ -188,7 +188,7 @@ export class ImpPosterUi extends DrawCanvas {
     }
     box.appendChild(this.toolbar);
 
-    // Role card: the word (crew) or the imposter card.
+    // Role card: the word (crew) or the impostor card.
     this.roleNode = el('div');
     box.appendChild(this.roleNode);
 
@@ -201,7 +201,7 @@ export class ImpPosterUi extends DrawCanvas {
     box.appendChild(this.actionNode);
 
     box.appendChild(el('p', 'gp-hint',
-      'Draw ONE continuous line on your turn — it ends the moment you let go. Your color marks your lines, so the imposter can\'t hide behind the brush.'));
+      'Draw ONE continuous line on your turn — it ends the moment you let go. Your color marks your lines, so the impostor can\'t hide behind the brush.'));
     this.root.appendChild(box);
     this.shell = box;
 
@@ -258,11 +258,11 @@ export class ImpPosterUi extends DrawCanvas {
       else if (this.amDrawer(state)) text = 'Your turn — draw ONE line, then you\'re done.';
       else text = `${this.api.nameOf(state.turn) || 'Someone'} is drawing…`;
     } else if (state.phase === 'vote') {
-      text = state.role === 'spectator' ? 'A vote is running — spectators watch.' : 'Vote — who is the imposter?';
+      text = state.role === 'spectator' ? 'A vote is running — spectators watch.' : 'Vote — who is the impostor?';
     } else if (state.phase === 'guess') {
       text = state.accused === this.api.me
         ? 'Caught! Name the crew\'s word to steal the win.'
-        : `${this.api.nameOf(state.accused) || 'The imposter'} gets one guess at the word…`;
+        : `${this.api.nameOf(state.accused) || 'The impostor'} gets one guess at the word…`;
     }
     this.statusNode.textContent = text;
     this.statusNode.className = 'gp-status' +
@@ -281,9 +281,9 @@ export class ImpPosterUi extends DrawCanvas {
       node.appendChild(card);
       return;
     }
-    if (state.role === 'imposter') {
+    if (state.role === 'impostor') {
       const card = el('div', 'im-card spy');
-      card.appendChild(el('div', 'im-card-role', 'YOU ARE THE IMPOSTER'));
+      card.appendChild(el('div', 'im-card-role', 'YOU ARE THE IMPOSTOR'));
       card.appendChild(el('div', 'im-card-kicker', 'You don\'t know the word'));
       card.appendChild(el('p', 'im-card-sub',
         'Everyone else can see it. Draw a line that fits in with whatever they\'re building — and remember the picture for your last-chance guess.'));
@@ -294,7 +294,7 @@ export class ImpPosterUi extends DrawCanvas {
     card.appendChild(el('div', 'im-card-kicker', 'The word is'));
     card.appendChild(el('div', 'im-card-word', state.word || '…'));
     card.appendChild(el('p', 'im-card-sub',
-      'One of the players can\'t see it. Draw your line so the word takes shape — but not so clearly that the imposter gets it for free.'));
+      'One of the players can\'t see it. Draw your line so the word takes shape — but not so clearly that the impostor gets it for free.'));
     node.appendChild(card);
   }
 
@@ -349,8 +349,8 @@ export class ImpPosterUi extends DrawCanvas {
       node.appendChild(this.buildVoteButtons(state));
       node.appendChild(el('p', 'im-hint',
         state.myVote
-          ? 'Vote in — click another player to change it. A tie lets the imposter escape.'
-          : 'Click the player you think the imposter is. Most votes catches them; a tie lets them escape.'));
+          ? 'Vote in — click another player to change it. A tie lets the impostor escape.'
+          : 'Click the player you think the impostor is. Most votes catches them; a tie lets them escape.'));
       return;
     }
     if (state.phase === 'guess') {
@@ -457,14 +457,14 @@ export class ImpPosterUi extends DrawCanvas {
 
 function REASON_TEXT(r) {
   switch (r.reason) {
-    case 'caught-right': return 'Caught red-handed — but the imposter named the word and stole the win.';
+    case 'caught-right': return 'Caught red-handed — but the impostor named the word and stole the win.';
     case 'caught-wrong':
       return r.guess
-        ? `The imposter guessed “${r.guess}” — wrong. The crew takes it.`
-        : 'The imposter had no guess. The crew takes it.';
-    case 'wrong': return 'The vote accused the wrong player — the imposter slips away.';
-    case 'split': return 'The vote split — the imposter slips away.';
-    case 'fled': return 'The imposter left — the crew wins by default.';
+        ? `The impostor guessed “${r.guess}” — wrong. The crew takes it.`
+        : 'The impostor had no guess. The crew takes it.';
+    case 'wrong': return 'The vote accused the wrong player — the impostor slips away.';
+    case 'split': return 'The vote split — the impostor slips away.';
+    case 'fled': return 'The impostor left — the crew wins by default.';
     default: return '';
   }
 }

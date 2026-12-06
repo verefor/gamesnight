@@ -1,12 +1,12 @@
-// Imposter client UI. Renders the per-player view sent by the server — each
-// player sees only their own word, and with "imposter knows: no" the
-// imposter's view is indistinguishable from a crew view. The board shows the
+// Impostor client UI. Renders the per-player view sent by the server — each
+// player sees only their own word, and with "impostor knows: no" the
+// impostor's view is indistinguishable from a crew view. The board shows the
 // role card, the clue submission, the clue reveal, the discussion/vote and
-// the caught-imposter's last-chance guess.
+// the caught-impostor's last-chance guess.
 import { el, pipsRow, selectControl, settingsScreen, filterWordInput, TableUi } from './shared.js';
 import { celebrate } from '../celebrate.js';
 
-export class ImposterUi extends TableUi {
+export class ImpostorUi extends TableUi {
   clueDraft = ''; // preserves in-progress typing across view re-renders
   _clueHadFocus = false;
 
@@ -54,13 +54,13 @@ export class ImposterUi extends TableUi {
         { v: 'medium', label: 'Medium — same category' },
         { v: 'hard', label: 'Hard — anything goes' },
       ], s.difficulty || 'easy', send('difficulty')) },
-      { label: 'Imposter knows?', control: selectControl([
+      { label: 'Impostor knows?', control: selectControl([
         { v: 'yes', label: 'Yes — they must bluff' }, { v: 'no', label: 'No — nobody knows' },
-      ], s.imposterKnows ? 'yes' : 'no', (v) => send('imposterKnows')(v === 'yes')) },
+      ], s.impostorKnows ? 'yes' : 'no', (v) => send('impostorKnows')(v === 'yes')) },
     ];
     return settingsScreen({
-      title: '🕵️ Imposter — table settings',
-      subtitle: 'Everyone gets a secret word — the imposter gets a different one. Give one-word clues, then discuss and vote.',
+      title: '🕵️ Impostor — table settings',
+      subtitle: 'Everyone gets a secret word — the impostor gets a different one. Give one-word clues, then discuss and vote.',
       rows,
       ready: {
         ids: Object.keys(state.ready || {}),
@@ -75,9 +75,9 @@ export class ImposterUi extends TableUi {
   // ---------- clue phase ----------
 
   buildClues(state) {
-    const box = el('div', 'tbl table imposter');
+    const box = el('div', 'tbl table impostor');
     const head = el('div', 'tbl-head');
-    head.appendChild(el('h2', 'tbl-title', '🕵️ Imposter'));
+    head.appendChild(el('h2', 'tbl-title', '🕵️ Impostor'));
     head.appendChild(this.timerNode(state));
     box.appendChild(head);
 
@@ -150,9 +150,9 @@ export class ImposterUi extends TableUi {
       card.appendChild(el('p', 'im-card-sub', 'You joined mid-round — next game you get a word.'));
       return card;
     }
-    if (state.role === 'imposter') {
+    if (state.role === 'impostor') {
       const card = el('div', 'im-card spy');
-      card.appendChild(el('div', 'im-card-role', 'YOU ARE THE IMPOSTER'));
+      card.appendChild(el('div', 'im-card-role', 'YOU ARE THE IMPOSTOR'));
       card.appendChild(el('div', 'im-card-kicker', 'Your word is'));
       if (state.category) card.appendChild(el('div', 'im-card-cat', 'Category: ' + state.category));
       card.appendChild(el('div', 'im-card-word', state.word));
@@ -165,7 +165,7 @@ export class ImposterUi extends TableUi {
     if (state.category) card.appendChild(el('div', 'im-card-cat', 'Category: ' + state.category));
     card.appendChild(el('div', 'im-card-word', state.word));
     card.appendChild(el('p', 'im-card-sub',
-      'Give ONE word clue for it — say something true of your word. One of the clues comes from an imposter with a different word.'));
+      'Give ONE word clue for it — say something true of your word. One of the clues comes from an impostor with a different word.'));
     return card;
   }
 
@@ -219,7 +219,7 @@ export class ImposterUi extends TableUi {
   // ---------- clue turns ('one' mode: submit + see it live, in turn order) ----------
 
   buildTurns(state) {
-    const box = el('div', 'tbl table imposter');
+    const box = el('div', 'tbl table impostor');
     const head = el('div', 'tbl-head');
     head.appendChild(el('h2', 'tbl-title', 'The clues — one at a time'));
     head.appendChild(this.timerNode(state));
@@ -252,9 +252,9 @@ export class ImposterUi extends TableUi {
 
   buildPlay(state) {
     const voting = state.phase === 'vote';
-    const box = el('div', 'tbl table imposter');
+    const box = el('div', 'tbl table impostor');
     const head = el('div', 'tbl-head');
-    head.appendChild(el('h2', 'tbl-title', voting ? 'Vote — who is the imposter?' : 'The clues'));
+    head.appendChild(el('h2', 'tbl-title', voting ? 'Vote — who is the impostor?' : 'The clues'));
     head.appendChild(this.timerNode(state));
     box.appendChild(head);
 
@@ -270,7 +270,7 @@ export class ImposterUi extends TableUi {
     if (voting) {
       box.appendChild(el('p', 'tbl-note', state.myVote
         ? 'Vote in — click another clue to change it.'
-        : 'Click the clue of whoever you think the imposter is. Most votes wins; a tie lets the imposter escape.'));
+        : 'Click the clue of whoever you think the impostor is. Most votes wins; a tie lets the impostor escape.'));
       const wrap = el('div', 'sf-voted');
       wrap.appendChild(pipsRow(state.voted || [], this.lookups()));
       const count = (state.players || []).length;
@@ -289,7 +289,7 @@ export class ImposterUi extends TableUi {
       actions.appendChild(el('span', 'tbl-ready-status', `${called.length}/${needed} called for the vote`));
       box.appendChild(actions);
       box.appendChild(el('p', 'im-hint',
-        'Discuss in the chat: whose clue doesn\'t fit the group? When half the table calls the vote, the imposter vote starts.'));
+        'Discuss in the chat: whose clue doesn\'t fit the group? When half the table calls the vote, the impostor vote starts.'));
     }
     return box;
   }
@@ -297,10 +297,10 @@ export class ImposterUi extends TableUi {
   // ---------- guess phase ----------
 
   buildGuess(state) {
-    const box = el('div', 'tbl table imposter');
+    const box = el('div', 'tbl table impostor');
     const caughtMe = state.accused === this.api.me;
     const head = el('div', 'tbl-head');
-    head.appendChild(el('h2', 'tbl-title', caughtMe ? 'Caught! One guess…' : 'The imposter has been caught!'));
+    head.appendChild(el('h2', 'tbl-title', caughtMe ? 'Caught! One guess…' : 'The impostor has been caught!'));
     head.appendChild(this.timerNode(state));
     box.appendChild(head);
 
@@ -318,7 +318,7 @@ export class ImposterUi extends TableUi {
       box.appendChild(actions);
     } else {
       box.appendChild(el('p', 'tbl-note',
-        `${this.api.nameOf(state.accused) || 'The imposter'} gets one guess at the crew's word — a correct guess steals the win.`));
+        `${this.api.nameOf(state.accused) || 'The impostor'} gets one guess at the crew's word — a correct guess steals the win.`));
       box.appendChild(el('div', 'sf-waiting', '⏳'));
     }
     return box;
@@ -328,24 +328,24 @@ export class ImposterUi extends TableUi {
 
   buildOver(state) {
     const r = state.result || {};
-    celebrate(r.winners, this.api.me, 'imposter');
-    const box = el('div', 'tbl over imposter');
-    const title = el('h2', 'tbl-title ' + (r.imposterWon ? 'lose' : 'win'));
-    title.textContent = r.imposterWon
-      ? (r.imposterCaught ? '💀 Caught — but the imposter guessed it!' : '💀 The imposter got away')
-      : '🎉 The imposter was caught!';
+    celebrate(r.winners, this.api.me, 'impostor');
+    const box = el('div', 'tbl over impostor');
+    const title = el('h2', 'tbl-title ' + (r.impostorWon ? 'lose' : 'win'));
+    title.textContent = r.impostorWon
+      ? (r.impostorCaught ? '💀 Caught — but the impostor guessed it!' : '💀 The impostor got away')
+      : '🎉 The impostor was caught!';
     box.appendChild(title);
 
-    if (r.imposterCaught) {
+    if (r.impostorCaught) {
       const line = el('p', 'tbl-sub');
-      line.textContent = r.imposterWon
-        ? `The imposter nailed it — the crew's word was indeed ${r.crewWord}.`
+      line.textContent = r.impostorWon
+        ? `The impostor nailed it — the crew's word was indeed ${r.crewWord}.`
         : r.guess
-          ? `The imposter guessed “${r.guess}” — wrong. The crew's word was ${r.crewWord}.`
-          : `The imposter gave up. The crew's word was ${r.crewWord}.`;
+          ? `The impostor guessed “${r.guess}” — wrong. The crew's word was ${r.crewWord}.`
+          : `The impostor gave up. The crew's word was ${r.crewWord}.`;
       box.appendChild(line);
     } else {
-      box.appendChild(el('p', 'tbl-sub', 'The vote (or the clock) never found the imposter.'));
+      box.appendChild(el('p', 'tbl-sub', 'The vote (or the clock) never found the impostor.'));
     }
 
     const lookups = this.lookups();
@@ -355,8 +355,8 @@ export class ImposterUi extends TableUi {
     crew.appendChild(el('div', 'im-word', r.crewWord));
     words.appendChild(crew);
     const imp = el('div', 'im-word-box spy');
-    imp.appendChild(el('div', 'sf-kicker', 'Imposter word'));
-    imp.appendChild(el('div', 'im-word', r.imposterWord));
+    imp.appendChild(el('div', 'sf-kicker', 'Impostor word'));
+    imp.appendChild(el('div', 'im-word', r.impostorWord));
     words.appendChild(imp);
     box.appendChild(words);
     if (r.category) box.appendChild(el('p', 'im-cat', `Category: ${r.category}`));
@@ -374,13 +374,13 @@ export class ImposterUi extends TableUi {
     box.appendChild(clueWrap);
 
     const spyRow = el('div', 'sf-reveal-row');
-    spyRow.appendChild(el('span', 'sf-kicker', 'The imposter:'));
-    spyRow.appendChild(pipsRow([r.imposter].filter(Boolean), lookups));
-    spyRow.appendChild(el('span', 'sf-reveal-name', lookups.nameOf(r.imposter) || '?'));
+    spyRow.appendChild(el('span', 'sf-kicker', 'The impostor:'));
+    spyRow.appendChild(pipsRow([r.impostor].filter(Boolean), lookups));
+    spyRow.appendChild(el('span', 'sf-reveal-name', lookups.nameOf(r.impostor) || '?'));
     box.appendChild(spyRow);
 
     const winRow = el('div', 'sf-reveal-row');
-    winRow.appendChild(el('span', 'sf-kicker', r.imposterWon ? 'Winner (imposter):' : 'Winners (crew):'));
+    winRow.appendChild(el('span', 'sf-kicker', r.impostorWon ? 'Winner (impostor):' : 'Winners (crew):'));
     winRow.appendChild(pipsRow(r.winners || [], lookups));
     box.appendChild(winRow);
 

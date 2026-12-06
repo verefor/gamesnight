@@ -1,25 +1,25 @@
-// Imposter: social deduction. Every player is dealt a secret word — the same
-// word for everyone except the imposter, who gets the pair's OTHER word
-// (the crew has Coffee, the imposter has Tea). Which side of the pair the crew
+// Impostor: social deduction. Every player is dealt a secret word — the same
+// word for everyone except the impostor, who gets the pair's OTHER word
+// (the crew has Coffee, the impostor has Tea). Which side of the pair the crew
 // gets is randomized each round. Clues are given either all at once (everyone
 // submits secretly, then everything is revealed together) or one at a time —
 // in turn order, each clue public the moment it is given, so later players
-// (possibly the imposter) hear the earlier clues first. Then the group
-// discusses in the room chat and votes: catch the imposter and they get one
+// (possibly the impostor) hear the earlier clues first. Then the group
+// discusses in the room chat and votes: catch the impostor and they get one
 // last chance to guess the crew's word and steal the win — miss (or tie) and
-// the imposter gets away.
+// the impostor gets away.
 //
 // Privacy: the word assignment lives only in this session's memory. A player
-// is sent ONLY their own word. With `imposterKnows: false` the imposter's
+// is sent ONLY their own word. With `impostorKnows: false` the impostor's
 // live view carries no flag at all — it is shaped exactly like a crew view —
-// so nobody can tell who holds the odd word. The imposter's identity and both
+// so nobody can tell who holds the odd word. The impostor's identity and both
 // words are revealed only on the results screen.
 import { clampInt, shuffle, sanitizeSecretWord, GameTimer, ReadyGate } from './shared.js';
 
 export const meta = {
-  id: 'imposter',
-  name: 'Imposter - clues',
-  desc: 'Everyone gets a secret word — the imposter gets a different one. Give clues, discuss, vote the imposter out.',
+  id: 'impostor',
+  name: 'Impostor - clues',
+  desc: 'Everyone gets a secret word — the impostor gets a different one. Give clues, discuss, vote the impostor out.',
   category: 'social',
   minPlayers: 3,
   maxPlayers: 12,
@@ -29,7 +29,7 @@ export const DEFAULT_SETTINGS = {
   roundMinutes: 8, // whole round incl. discussion; 0 = off (play until the vote resolves)
   clueSeconds: 45, // 'all': submission window; 'one': per-player turn timer; 0 = off
   revealMode: 'all', // 'all' = submit secretly, reveal together; 'one' = take turns
-  imposterKnows: true, // does the imposter know they're the imposter?
+  impostorKnows: true, // does the impostor know they're the impostor?
   difficulty: 'easy', // easy = curated pairs, medium = same category, hard = any two words
 };
 
@@ -42,10 +42,10 @@ export function clampSettings(patch, prev = DEFAULT_SETTINGS) {
   if (patch.revealMode !== undefined) {
     out.revealMode = patch.revealMode === 'one' ? 'one' : patch.revealMode === 'all' ? 'all' : prev.revealMode;
   }
-  if (patch.imposterKnows !== undefined) {
-    out.imposterKnows = patch.imposterKnows === true || patch.imposterKnows === 'yes'
+  if (patch.impostorKnows !== undefined) {
+    out.impostorKnows = patch.impostorKnows === true || patch.impostorKnows === 'yes'
       ? true
-      : patch.imposterKnows === false || patch.imposterKnows === 'no' ? false : prev.imposterKnows;
+      : patch.impostorKnows === false || patch.impostorKnows === 'no' ? false : prev.impostorKnows;
   }
   if (patch.difficulty !== undefined) {
     out.difficulty = ['easy', 'medium', 'hard'].includes(patch.difficulty) ? patch.difficulty : prev.difficulty;
@@ -373,7 +373,7 @@ export const PROMPTS = [
   { a: 'Morning', b: 'Night', cat: 'Everyday life' },
 ];
 
-const GUESS_SECONDS = 30; // the caught imposter's last-chance timer
+const GUESS_SECONDS = 30; // the caught impostor's last-chance timer
 
 const normalize = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -389,7 +389,7 @@ const ALL_WORDS = PROMPTS.flatMap((p) => [p.a, p.b]);
 // Draw the two words for a round according to the difficulty setting.
 // easy: a curated pair. medium: any two words of one category. hard: any two
 // words of the whole pack. Distinct indices are picked without a loop so a
-// constant rng (tests) can never spin. Shared with Imposter - questions.
+// constant rng (tests) can never spin. Shared with Impostor - questions.
 export function drawPair(rng, difficulty) {
   const at = (arr) => Math.floor(rng() * arr.length);
   const twoFrom = (pool) => {
@@ -413,10 +413,10 @@ export function drawPair(rng, difficulty) {
 }
 
 export function create(ctx) {
-  return new Imposter(ctx);
+  return new Impostor(ctx);
 }
 
-class Imposter {
+class Impostor {
   constructor(ctx) {
     this.ctx = ctx;
     this.phase = 'settings'; // settings | clues | turns | play | vote | guess | over
@@ -428,18 +428,18 @@ class Imposter {
     this.everSeated = new Set(); // ids that were seated — reconnects re-seat them
     this.pair = null; // PROMPTS entry for this round
     this.crewWord = null; // the side of the pair the crew was dealt
-    this.imposterWord = null; // the other side — the imposter's word
-    this.imposter = null; // player id; secret until the round is over
-    this.words = new Map(); // id -> assigned word (a for crew, b for the imposter)
+    this.impostorWord = null; // the other side — the impostor's word
+    this.impostor = null; // player id; secret until the round is over
+    this.words = new Map(); // id -> assigned word (a for crew, b for the impostor)
     this.clues = new Map(); // id -> submitted clue word (leavers keep theirs)
     this.clueOrder = []; // 'one' mode: shuffled ids — the turn order for clues
     this.clueTurnIdx = -1; // index into clueOrder of the current turn
     this.clueTurn = null; // 'one' mode: whose turn it is to give a clue
     this.missed = new Set(); // 'one' mode: ids whose turn elapsed without a clue
     this.revealOrder = []; // ids in the order their clues became public
-    this.callVotes = new Set(); // ids calling for the imposter vote (majority starts it)
+    this.callVotes = new Set(); // ids calling for the impostor vote (majority starts it)
     this.votes = new Map(); // voter id -> suspect id (vote phase)
-    this.accused = null; // the caught imposter during guess
+    this.accused = null; // the caught impostor during guess
     this.result = null;
     this.log = []; // recent public events, oldest first
     this.names = new Map(); // id -> last known name (for log lines)
@@ -495,10 +495,10 @@ class Imposter {
     // learn that the first word is always the crew's.
     const flip = Math.floor(this.rng() * 2) === 1;
     this.crewWord = flip ? this.pair.b : this.pair.a;
-    this.imposterWord = flip ? this.pair.a : this.pair.b;
-    this.imposter = shuffle([...this.order], this.rng)[0];
+    this.impostorWord = flip ? this.pair.a : this.pair.b;
+    this.impostor = shuffle([...this.order], this.rng)[0];
     this.words = new Map();
-    for (const id of this.order) this.words.set(id, id === this.imposter ? this.imposterWord : this.crewWord);
+    for (const id of this.order) this.words.set(id, id === this.impostor ? this.impostorWord : this.crewWord);
     this.clues.clear();
     this.revealOrder = [];
     this.missed = new Set();
@@ -553,7 +553,7 @@ class Imposter {
     this.roundTimer.arm(
       ms,
       () => ['clues', 'turns', 'play', 'vote'].includes(this.phase),
-      () => this.finish({ imposterWon: true, imposterCaught: false, reason: 'time' }),
+      () => this.finish({ impostorWon: true, impostorCaught: false, reason: 'time' }),
     );
   }
 
@@ -622,7 +622,7 @@ class Imposter {
 
   // ---------- play phase: calling the vote (itself a vote) ----------
 
-  // A lone player can't force the imposter vote: a majority of the seated
+  // A lone player can't force the impostor vote: a majority of the seated
   // table must call for it. Calling again takes the call back.
   callNeeded() {
     return Math.floor(this.seated.size / 2) + 1;
@@ -632,7 +632,7 @@ class Imposter {
     this.callVotes.clear();
     this.phase = 'vote';
     this.votes.clear();
-    this.addLog('The table called the vote — pick the imposter!');
+    this.addLog('The table called the vote — pick the impostor!');
   }
 
   actionAccuse(player) {
@@ -673,25 +673,25 @@ class Imposter {
     }
     this.addLog(`The votes: ${[...this.votes].map(([voter, t]) => `${this.name(voter)} → ${this.name(t)}`).join(', ')}.`);
     if (!top || tie) {
-      this.addLog('The vote split — the imposter slips away.');
-      return this.finish({ imposterWon: true, imposterCaught: false, reason: 'split' });
+      this.addLog('The vote split — the impostor slips away.');
+      return this.finish({ impostorWon: true, impostorCaught: false, reason: 'split' });
     }
-    if (top !== this.imposter) {
-      this.addLog(`The group accused ${this.name(top)} — not the imposter.`);
-      return this.finish({ imposterWon: true, imposterCaught: false, reason: 'wrong' });
+    if (top !== this.impostor) {
+      this.addLog(`The group accused ${this.name(top)} — not the impostor.`);
+      return this.finish({ impostorWon: true, impostorCaught: false, reason: 'wrong' });
     }
     // Caught! One last chance to guess the crew's word.
     this.accused = top;
     this.phase = 'guess';
-    this.roundTimer.clear(); // the round is decided — the imposter gets a fixed window
-    this.addLog(`${this.name(top)} is the imposter — one guess at the crew word to steal the win!`);
+    this.roundTimer.clear(); // the round is decided — the impostor gets a fixed window
+    this.addLog(`${this.name(top)} is the impostor — one guess at the crew word to steal the win!`);
     const secs = Number.isFinite(this.ctx.guessSeconds) ? this.ctx.guessSeconds : GUESS_SECONDS; // tests
     this.guessTimer.arm(
       secs * 1000,
       () => this.phase === 'guess',
       () => {
-        this.addLog('The imposter ran out of time.');
-        this.finish({ imposterWon: false, imposterCaught: true, reason: 'caught-wrong' });
+        this.addLog('The impostor ran out of time.');
+        this.finish({ impostorWon: false, impostorCaught: true, reason: 'caught-wrong' });
       },
     );
   }
@@ -703,50 +703,50 @@ class Imposter {
     const guess = sanitizeSecretWord(msg.word);
     if (!guess) return false;
     if (normalize(guess) === normalize(this.crewWord)) {
-      this.finish({ imposterWon: true, imposterCaught: true, reason: 'caught-right', guess });
+      this.finish({ impostorWon: true, impostorCaught: true, reason: 'caught-right', guess });
     } else {
-      this.finish({ imposterWon: false, imposterCaught: true, reason: 'caught-wrong', guess: guess.slice(0, 40) });
+      this.finish({ impostorWon: false, impostorCaught: true, reason: 'caught-wrong', guess: guess.slice(0, 40) });
     }
     return true;
   }
 
   actionGiveUp(player) {
     if (this.phase !== 'guess' || player.id !== this.accused) return false;
-    this.finish({ imposterWon: false, imposterCaught: true, reason: 'caught-wrong' });
+    this.finish({ impostorWon: false, impostorCaught: true, reason: 'caught-wrong' });
     return true;
   }
 
   // ---------- end ----------
 
-  finish({ imposterWon, imposterCaught, reason, guess = null }) {
+  finish({ impostorWon, impostorCaught, reason, guess = null }) {
     if (this.phase === 'over') return;
     this.roundTimer.clear();
     this.clueTimer.clear();
     this.guessTimer.clear();
     this.callVotes.clear();
-    const winners = imposterWon ? [this.imposter] : this.order.filter((id) => id !== this.imposter);
+    const winners = impostorWon ? [this.impostor] : this.order.filter((id) => id !== this.impostor);
     this.result = {
-      imposterWon,
-      imposterCaught,
+      impostorWon,
+      impostorCaught,
       reason,
       guess,
       crewWord: this.crewWord,
-      imposterWord: this.imposterWord,
+      impostorWord: this.impostorWord,
       category: this.pair.cat,
-      imposter: this.imposter,
+      impostor: this.impostor,
       clues: this.revealOrder
         .map((id) => ({ id, name: this.names.get(id) ?? null, clue: this.clues.get(id) ?? null }))
         .filter((c) => c.clue),
       winners,
     };
     this.phase = 'over';
-    if (reason === 'time') this.addLog('Time ran out — the imposter gets away.');
-    else if (reason === 'fled' && !imposterWon) this.addLog('The imposter fled — the crew wins by default.');
-    else if (reason === 'split') this.addLog('The vote split — the imposter slips away.');
-    else if (reason === 'wrong') this.addLog(`The group accused ${this.name(this.accused ?? '')} — not the imposter.`);
-    else if (imposterWon) this.addLog(`${this.name(this.imposter)} was caught but guessed the crew word (${this.crewWord}) — imposter wins!`);
-    else if (guess) this.addLog(`${this.name(this.imposter)} guessed "${guess}" — wrong. The crew word was ${this.crewWord}.`);
-    else this.addLog(`The imposter was caught. The crew word was ${this.crewWord}.`);
+    if (reason === 'time') this.addLog('Time ran out — the impostor gets away.');
+    else if (reason === 'fled' && !impostorWon) this.addLog('The impostor fled — the crew wins by default.');
+    else if (reason === 'split') this.addLog('The vote split — the impostor slips away.');
+    else if (reason === 'wrong') this.addLog(`The group accused ${this.name(this.accused ?? '')} — not the impostor.`);
+    else if (impostorWon) this.addLog(`${this.name(this.impostor)} was caught but guessed the crew word (${this.crewWord}) — impostor wins!`);
+    else if (guess) this.addLog(`${this.name(this.impostor)} guessed "${guess}" — wrong. The crew word was ${this.crewWord}.`);
+    else this.addLog(`The impostor was caught. The crew word was ${this.crewWord}.`);
     this.ctx.sendViews(); // final views first (reveal)…
     this.ctx.end(); // …then the results screen takes over
   }
@@ -776,7 +776,7 @@ class Imposter {
   playerLeft(id) {
     if (this.phase === 'over') return;
     if (this.ctx.players().length === 0) {
-      return this.ctx.abort('Imposter cancelled — everyone left.');
+      return this.ctx.abort('Impostor cancelled — everyone left.');
     }
     if (this.phase === 'settings') {
       this.readyGate.drop(id);
@@ -791,9 +791,9 @@ class Imposter {
     for (const [voter, target] of [...this.votes]) {
       if (voter === id || target === id) this.votes.delete(voter);
     }
-    // The imposter leaving ends the round — the crew wins by default.
-    if (id === this.imposter) {
-      return this.finish({ imposterWon: false, imposterCaught: false, reason: 'fled' });
+    // The impostor leaving ends the round — the crew wins by default.
+    if (id === this.impostor) {
+      return this.finish({ impostorWon: false, impostorCaught: false, reason: 'fled' });
     }
     // With one seat gone the majority may already be reached.
     if (this.phase === 'play' && this.callVotes.size >= this.callNeeded()) this.startVote();
@@ -807,15 +807,15 @@ class Imposter {
       this.allCluesIn();
     }
     if (this.order.length < meta.minPlayers) {
-      return this.ctx.abort('Imposter cancelled — too few players left.');
+      return this.ctx.abort('Impostor cancelled — too few players left.');
     }
   }
 
   // ---------- views ----------
 
-  // Per-player view. A player is sent ONLY their own word; the imposter flag
-  // is sent only when `imposterKnows` is on (otherwise the imposter's view is
-  // shaped exactly like a crew view). The imposter's identity is sent to no
+  // Per-player view. A player is sent ONLY their own word; the impostor flag
+  // is sent only when `impostorKnows` is on (otherwise the impostor's view is
+  // shaped exactly like a crew view). The impostor's identity is sent to no
   // one until the round is over. Spectators (mid-round joiners) get no word.
   view(id) {
     const base = {
@@ -842,7 +842,7 @@ class Imposter {
       ...common,
       role: !isSeated
         ? 'spectator'
-        : this.settings.imposterKnows && id === this.imposter ? 'imposter' : 'crew',
+        : this.settings.impostorKnows && id === this.impostor ? 'impostor' : 'crew',
       word: isSeated ? this.words.get(id) ?? null : null,
     };
     // The category sits above the word on the role card (easy/medium only —
