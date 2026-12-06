@@ -22,11 +22,9 @@ test('sweep: leave+rejoin keeps every game live', async (t) => {
         assert.equal(s.core.games.phase, 'game');
 
         // Pick a leaver whose departure cannot legitimately end the round:
-        // hangman aborts when the word master (picked at start()) leaves.
-        let leaver = 1;
-        if (gameId === 'hangman' && s.core.games.session?.masterId === clients[1].messages.find((m) => m.t === 'welcome').you) {
-          leaver = 2;
-        }
+        // hangman keeps running as long as two players remain (the leaver
+        // just loses their turn at setting a word).
+        const leaver = 1;
         const leaverClient = clients[leaver];
         const leaverClientId = `client-${gameId}-${leaver}000000`;
 

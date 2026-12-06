@@ -4,23 +4,31 @@ import { makeRoom, connect, join, waitFor, lastOf, lastView, waitForView, waitFo
 
 // Small WS test helpers (same shape as integration.test.js).
 // Last message matching pred (game states accumulate; the latest wins).
-// Drive one full hangman round: the master sets `word`, the player holding the
-// turn wins by guessing the whole word. Assumes views for a running game exist.
-async function playOutRound(clients, word) {
-  const views = clients.map((cl) => lastView(cl.messages));
-  const masterIdx = views.findIndex((v) => v.role === 'master');
-  const master = clients[masterIdx];
-  const masterId = views[masterIdx].master;
-  const ids = clients.map((cl) => cl.messages.find((m) => m.t === 'welcome').you);
-  const turnId = ids.find((id) => id !== masterId);
-  const turn = clients.find((cl) => cl.messages.find((m) => m.t === 'welcome').you === turnId);
-  send(master, { t: 'gameAction', action: 'setWord', word });
-  for (const cl of clients) await waitFor(cl.messages, (m) => m.t === 'game' && m.state.phase === 'guess');
-  send(turn, { t: 'gameAction', action: 'guessWord', word });
-  for (const cl of clients) {
-    await waitFor(cl.messages, (m) => m.t === 'game' && m.state.phase === 'over');
-    await waitFor(cl.messages, (m) => m.t === 'ended');
+// Drive one full hangman game: each round the current master sets a word
+// (cycled from `words`) and a guesser wins it with a whole-word guess, until
+// every player has set a word and the session reaches the results screen.
+async function playOutGame(clients, words = ['CAT']) {
+  const list = Array.isArray(words) ? words : [words];
+  let i = 0; // word cycling
+  for (;;) {
+    const views = clients.map((cl) => lastView(cl.messages));
+    if (views.some((v) => v.phase === 'over')) break;
+    const round = views[0].round; // the round the session is in right now
+    const word = list[i % list.length];
+    i += 1;
+    const masterIdx = views.findIndex((v) => v.role === 'master');
+    const master = clients[masterIdx];
+    const masterId = views[masterIdx].master;
+    send(master, { t: 'gameAction', action: 'setWord', word });
+    for (const cl of clients) await waitFor(cl.messages, (m) => m.t === 'game' && m.state.phase === 'guess' && m.state.round === round);
+    const guesser = clients.find((cl) => choice(cl) !== masterId);
+    send(guesser, { t: 'gameAction', action: 'guessWord', word });
+    for (const cl of clients) {
+      await waitFor(cl.messages, (m) => m.t === 'game' &&
+        (m.state.phase === 'over' || (m.state.phase === 'setup' && m.state.round === round + 1 && m.state.master !== masterId)));
+    }
   }
+  for (const cl of clients) await waitFor(cl.messages, (m) => m.t === 'ended');
 }
 
 // Poll the LATEST game view until it matches (states accumulate, so first-match
@@ -85,7 +93,7 @@ test('lobby: welcome lists games, votes broadcast and toggle, all-voted starts g
   }
 });
 
-test('hangman: word stays private, turn order rotates, wrong/right guesses, loss reveals', async () => {
+test('hangman: word stays private, turn order rotates, wrong/right guesses, hang scores for the master', async () => {
   const s = await makeRoom();
   try {
     const a = await join(s, 'Ann');
@@ -104,7 +112,12 @@ test('hangman: word stays private, turn order rotates, wrong/right guesses, loss
     const guesserIds = ids.filter((id) => id !== masterId);
 
     // setup views hide the word from everyone (incl. master — not set yet)
-    for (const v of views) assert.equal('word' in v, false);
+    for (const v of views) {
+      assert.equal('word' in v, false);
+      assert.equal(v.round, 1);
+      assert.equal(v.totalRounds, 3);
+      assert.equal(v.lastRound, null);
+    }
 
     master.send({ t: 'gameAction', action: 'setWord', word: 'Silver Lining' });
     for (const cl of clients) await waitFor(cl.messages, (m) => m.t === 'game' && m.state.phase === 'guess');
@@ -159,7 +172,7 @@ test('hangman: word stays private, turn order rotates, wrong/right guesses, loss
     await waitFor(guessers[1].messages, (m) => m.t === 'game' && m.state.misses === 3);
     assert.equal(lastView(guessers[1].messages).turn, guesserIds[1]);
 
-    // burn the remaining misses → loss, word revealed to everyone
+    // burn the remaining misses → hang: the master scores, the next master takes over
     send(guessers[1], { t: 'gameAction', action: 'guessLetter', letter: 'B' });
     await waitFor(guessers[0].messages, (m) => m.t === 'game' && m.state.misses === 4);
     send(guessers[0], { t: 'gameAction', action: 'guessLetter', letter: 'D' });
@@ -167,10 +180,27 @@ test('hangman: word stays private, turn order rotates, wrong/right guesses, loss
     send(guessers[1], { t: 'gameAction', action: 'guessLetter', letter: 'F' });
 
     for (const cl of clients) {
+      const next = await waitFor(cl.messages, (m) => m.t === 'game' && m.state.phase === 'setup' && m.state.round === 2);
+      assert.equal(next.state.totalRounds, 3);
+      assert.deepEqual(next.state.lastRound, {
+        round: 1,
+        word: 'SILVER LINING',
+        win: false,
+        winners: [masterId],
+        gains: { [masterId]: 1 },
+      });
+      assert.equal(next.state.scores[masterId], 1);
+    }
+    const master2 = lastView(a.messages).master;
+    assert.notEqual(master2, masterId, 'the next player takes over as master');
+
+    // finish the game: every remaining player sets a word, a guesser wins each
+    await playOutGame(clients, ['CAT', 'DOG']);
+
+    for (const cl of clients) {
       const over = await waitFor(cl.messages, (m) => m.t === 'game' && m.state.phase === 'over');
-      assert.equal(over.state.result.win, false);
-      assert.equal(over.state.result.word, 'SILVER LINING');
-      assert.equal(over.state.word, 'SILVER LINING');
+      assert.equal(over.state.totalRounds, 3);
+      assert.ok(over.state.result.winners.length >= 1, 'standings produced a winner');
       assert.equal(over.state.turn, null);
     }
     // results screen: everyone gets the ended state with an empty end-vote
@@ -184,7 +214,7 @@ test('hangman: word stays private, turn order rotates, wrong/right guesses, loss
   }
 });
 
-test('hangman: guessing the whole word wins the round', async () => {
+test('hangman: guessing the whole word wins the round and rotates the master', async () => {
   const s = await makeRoom();
   try {
     const a = await join(s, 'Ann');
@@ -193,14 +223,36 @@ test('hangman: guessing the whole word wins the round', async () => {
 
     const master = lastView(a.messages).role === 'master' ? a : b;
     const guesser = master === a ? b : a;
+    const masterId = choice(master);
+    const guesserId = choice(guesser);
 
     send(master, { t: 'gameAction', action: 'setWord', word: 'CAT' });
     await waitFor(guesser.messages, (m) => m.t === 'game' && m.state.phase === 'guess');
 
     send(guesser, { t: 'gameAction', action: 'guessWord', word: 'cat' });
+    // round won → next master's setup, with the round result and the score
+    for (const cl of [master, guesser]) {
+      const next = await waitFor(cl.messages, (m) => m.t === 'game' && m.state.phase === 'setup' && m.state.round === 2);
+      assert.equal(next.state.totalRounds, 2);
+      assert.deepEqual(next.state.lastRound, {
+        round: 1,
+        word: 'CAT',
+        win: true,
+        winners: [guesserId],
+        gains: { [guesserId]: 1 },
+      });
+      assert.equal(next.state.scores[guesserId], 1);
+      assert.equal(next.state.scores[masterId], 0);
+    }
+    assert.equal(lastView(guesser.messages).master, guesserId, 'the winner now sets a word');
+
+    // last round: the previous guesser wins it too — one point apiece, a tie
+    await playOutGame([a, b], ['DOG']);
     const over = await waitFor(guesser.messages, (m) => m.t === 'game' && m.state.phase === 'over');
-    assert.equal(over.state.result.win, true);
-    await waitFor(master.messages, (m) => m.t === 'game' && m.state.phase === 'over' && m.state.result.win);
+    assert.deepEqual(over.state.result.winners, [guesserId, masterId].sort());
+    assert.equal(over.state.scores[guesserId], 1);
+    assert.equal(over.state.scores[masterId], 1);
+    await waitFor(master.messages, (m) => m.t === 'game' && m.state.phase === 'over');
   } finally {
     await shutdown(s);
   }
@@ -227,7 +279,31 @@ test('hangman: invalid word is rejected with a warn, phase unchanged', async () 
   }
 });
 
-test('hangman: master leaving during setup aborts with gameOver + lobby', async () => {
+test('hangman: master leaving during setup hands the word to the next player', async () => {
+  const s = await makeRoom();
+  try {
+    const a = await join(s, 'Ann');
+    const b = await join(s, 'Bob');
+    const c = await join(s, 'Cara');
+    await startHangman(s, [a, b, c]);
+
+    const master = [a, b, c].find((cl) => lastView(cl.messages).role === 'master');
+    const masterId = choice(master);
+
+    master.close();
+    // no abort: the next player takes over as master, one round shorter
+    for (const cl of [a, b, c]) {
+      if (cl === master) continue;
+      const v = await waitFor(cl.messages, (m) => m.t === 'game' && m.state.phase === 'setup' && m.state.master !== masterId);
+      assert.equal(v.state.totalRounds, 2);
+      assert.equal(v.state.lastRound, null, 'no round result — the word was never set');
+    }
+  } finally {
+    await shutdown(s);
+  }
+});
+
+test('hangman: master leaving a two-player game aborts with gameOver + lobby', async () => {
   const s = await makeRoom();
   try {
     const a = await join(s, 'Ann');
@@ -287,7 +363,7 @@ test('end vote: unanimous Play again starts a fresh round', async () => {
     const a = await join(s, 'Ann');
     const b = await join(s, 'Bob');
     await startHangman(s, [a, b]);
-    await playOutRound([a, b], 'CAT');
+    await playOutGame([a, b], 'CAT');
 
     const aId = choice(a);
     const startsBefore = a.messages.filter((m) => m.t === 'gameStart').length;
@@ -316,7 +392,7 @@ test('end vote: different-game majority returns everyone to the lobby; votes tog
     const c = await join(s, 'Cara');
     const clients = [a, b, c];
     await startHangman(s, clients);
-    await playOutRound(clients, 'HEY');
+    await playOutGame(clients, 'HEY');
 
     // toggle on and back off
     send(a, { t: 'voteEnd', choice: 'different' });
@@ -347,7 +423,7 @@ test('end vote: tie goes to the lobby', async () => {
     const a = await join(s, 'Ann');
     const b = await join(s, 'Bob');
     await startHangman(s, [a, b]);
-    await playOutRound([a, b], 'CAT');
+    await playOutGame([a, b], 'CAT');
 
     send(a, { t: 'voteEnd', choice: 'again' });
     await waitFor(b.messages, (m) => m.t === 'ended' && m.votes[choice(a)] === 'again');
@@ -367,7 +443,7 @@ test('end vote: late joiner during results receives ended state and can vote', a
     const a = await join(s, 'Ann');
     const b = await join(s, 'Bob');
     await startHangman(s, [a, b]);
-    await playOutRound([a, b], 'CAT');
+    await playOutGame([a, b], 'CAT');
 
     const c = await join(s, 'Cara');
     const endedC = await waitFor(c.messages, (m) => m.t === 'ended');
@@ -437,7 +513,7 @@ test('end vote: choice survives a player leaving and rejoining', async () => {
     const c = await join(s, 'Cara');
     const clients = [a, b, c];
     await startHangman(s, clients);
-    await playOutRound(clients, 'HEY');
+    await playOutGame(clients, 'HEY');
 
     // Two of three vote "again"; the round must not resolve yet.
     send(a, { t: 'voteEnd', choice: 'again' });
@@ -595,7 +671,8 @@ test('quit vote: unanimity required; leaver vote dropped; late joiner sees state
     const c = await join(s, 'Cara');
     await startHangman(s, [a, b, c]);
 
-    // The word master must stay (hangman aborts when they leave): drop a guesser.
+    // A guesser (not the master — their departure would shorten the rotation)
+    // votes, then leaves: the vote is dropped.
     const masterId = lastView(a.messages).master;
     const guessers = [a, b, c].filter((cl) => choice(cl) !== masterId);
     const leaver = guessers[0];

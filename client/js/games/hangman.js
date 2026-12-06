@@ -1,12 +1,14 @@
 // Hangman client UI. Renders the per-player view sent by the server
 // (client never knows the secret word unless the server says so).
-import { el, letterGrid, wordDisplay, filterWordInput } from './shared.js';
+// Round-based: every player sets one secret word per game; scores accumulate
+// and the final standings show on the results screen.
+import { el, letterGrid, wordDisplay, filterWordInput, standingsList } from './shared.js';
 import { celebrate } from '../celebrate.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export class HangmanUi {
-  // api: { me, nameOf(id), send(action, data), showLobby() }
+  // api: { me, nameOf(id), colorOf(id), send(action, data), showLobby() }
   constructor({ root, api }) {
     this.root = root;
     this.api = api;
@@ -33,8 +35,44 @@ export class HangmanUi {
     }
   }
 
+  // "Round 2 of 5" header + running scoreboard.
+  buildHeader(state) {
+    const head = el('div', 'hm-head');
+    if (state.totalRounds) {
+      head.appendChild(el('span', 'hm-round', `Round ${state.round} of ${state.totalRounds}`));
+    }
+    const scores = state.scores || {};
+    if (Object.keys(scores).length) {
+      const row = el('div', 'hm-scores');
+      for (const [id, pts] of Object.entries(scores)) {
+        const chip = el('span', 'hm-score' + (pts > 0 ? ' scored' : ''));
+        const dot = el('span', 'pip');
+        dot.style.background = this.api.colorOf?.(id) || '#5b6474';
+        chip.append(dot, el('span', null, `${this.api.nameOf(id) || '?'} ${pts}`));
+        row.appendChild(chip);
+      }
+      head.appendChild(row);
+    }
+    return head;
+  }
+
+  // Result banner for the round that just ended (shown above the next one).
+  buildLastRound(state) {
+    const lr = state.lastRound;
+    if (!lr) return null;
+    const names = (lr.winners || []).map((id) => this.api.nameOf(id) || '?').join(' & ');
+    let text;
+    if (lr.win === true) text = `Round ${lr.round}: “${lr.word}” — 🎉 ${names} scored`;
+    else if (lr.win === false) text = `Round ${lr.round}: “${lr.word}” hung — 💀 ${names} takes the point`;
+    else text = `Round ${lr.round} was cancelled — nobody scores`;
+    return el('p', 'hm-last-round', text);
+  }
+
   buildSetup(state) {
     const box = el('div', 'hangman setup');
+    box.appendChild(this.buildHeader(state));
+    const banner = this.buildLastRound(state);
+    if (banner) box.appendChild(banner);
     if (state.role === 'master') {
       box.appendChild(el('h2', 'hm-title', 'Pick a secret word'));
       box.appendChild(el('p', 'hm-sub', 'Only you can see it. Letters, spaces, hyphens and apostrophes.'));
@@ -67,6 +105,7 @@ export class HangmanUi {
 
   buildGuess(state) {
     const box = el('div', 'hangman guess');
+    box.appendChild(this.buildHeader(state));
     const top = el('div', 'hm-top');
     top.appendChild(gallows(state.misses));
 
@@ -124,12 +163,22 @@ export class HangmanUi {
   }
 
   buildOver(state) {
-    const win = state.result?.win;
-    celebrate(state.result?.winners, this.api.me, 'hangman');
+    const winners = state.result?.winners || [];
+    const amWinner = winners.includes(this.api.me);
+    celebrate(winners, this.api.me, 'hangman');
     const box = el('div', 'hangman over');
-    box.appendChild(el('h2', 'hm-title ' + (win ? 'win' : 'lose'), win ? '🎉 Guessed it!' : '💀 Out of guesses'));
-    box.appendChild(el('p', 'hm-sub', 'The word was:'));
-    box.appendChild(wordDisplay(state.word));
+    box.appendChild(el('h2', 'hm-title ' + (amWinner ? 'win' : 'lose'),
+      amWinner ? '🎉 You win!' : 'Game over'));
+    box.appendChild(el('p', 'hm-sub', 'Every word has been set — final scores:'));
+    box.appendChild(standingsList({
+      entries: state.result?.entries,
+      winners,
+      lookups: { colorOf: (id) => this.api.colorOf?.(id), nameOf: (id) => this.api.nameOf(id) },
+      unit: 'pts',
+    }));
+    if (state.word) {
+      box.appendChild(el('p', 'hm-hint', `Last word: ${state.word}`));
+    }
     box.appendChild(el('p', 'hm-hint', 'Vote below on what happens next.'));
     return box;
   }
