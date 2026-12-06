@@ -156,6 +156,7 @@ export class UnoUi extends TableUi {
     const myTurn = state.turn === this.api.me && !state.awaitColor;
     for (const code of state.hand) {
       const card = unoCardEl(code);
+      if (code === state.drawn) card.classList.add('drawn'); // just drew it
       if (myTurn && !state.drawn && this.canPlay(code, state)) {
         card.classList.add('pick');
         if (this.selCard === code) card.classList.add('sel');

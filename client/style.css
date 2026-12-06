@@ -703,6 +703,7 @@ button:hover { filter: brightness(1.08); }
 .uno-hand .uno-card.pick { cursor: pointer; transition: transform 0.08s ease; }
 .uno-hand .uno-card.pick:hover { transform: translateY(-6px); }
 .uno-hand .uno-card.sel { outline: 3px solid #ffd166; transform: translateY(-8px); }
+.uno-hand .uno-card.drawn { transform: translateY(-8px); }
 .uno-colors { display: flex; gap: 10px; justify-content: center; }
 .uno-color {
   width: 44px; height: 44px; border-radius: 10px; border: 3px solid #fdfdf8;
