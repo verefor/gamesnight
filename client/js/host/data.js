@@ -15,7 +15,7 @@ export async function loadAll() {
   if (dictionary && drawWords && codenamesWords) return;
   const [dictText, wordsText, codenamesText] = await Promise.all([
     readData('dictionary.txt'),
-    readData('articulate.txt'),
+    readData('drawing.txt'),
     readData('codenames-words.txt'),
   ]);
   dictionary = new Set(

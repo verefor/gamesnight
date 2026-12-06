@@ -967,6 +967,32 @@ button:hover { filter: brightness(1.08); }
 .gp-badge.got { background: rgba(6, 214, 160, 0.18); color: #6cf5cd; }
 .gp-hint { margin: 0; text-align: center; font-size: 12px; color: #5b6474; }
 
+/* ---------- Imp-poster (canvas + toolbar reuse the free-draw styles) ---------- */
+.iposter { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; min-height: 100%; }
+.iposter.over { padding-top: 4vh; align-items: center; text-align: center; }
+.ip-roster { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; align-items: center; }
+.ip-row {
+  display: inline-flex; gap: 7px; align-items: center; padding: 5px 12px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 999px; font-size: 12.5px;
+}
+.ip-row.me { border-color: rgba(6, 214, 160, 0.5); }
+.ip-row .pip { width: 10px; height: 10px; }
+.ip-row-name { font-weight: 600; }
+.ip-badge-half, .gp-badge.half { background: rgba(255, 255, 255, 0.1); color: var(--muted); }
+.ip-vote-row { display: flex; flex-direction: column; gap: 8px; width: min(420px, 100%); margin: 0 auto; }
+.ip-vote {
+  display: flex; gap: 10px; align-items: center; margin: 0; padding: 12px 16px;
+  background: var(--panel); border: 1px solid #2a3040; color: var(--text);
+  border-radius: 10px; font-size: 15px; font-weight: 600; text-align: left;
+}
+.ip-vote:hover { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(6, 214, 160, 0.15); }
+.ip-vote.selected { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(230, 57, 70, 0.2); }
+.ip-vote .pip { width: 12px; height: 12px; flex: none; }
+.ip-reason { margin: 0; color: var(--muted); font-size: 14px; max-width: 520px; }
+/* The caught imposter's guess row sits in the stretched action zone — center it. */
+.iposter .gp-guessrow { margin: 0 auto; }
+.iposter .tbl-actions { justify-content: center; }
+
 /* ---------- grid rush ---------- */
 
 .gr-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
