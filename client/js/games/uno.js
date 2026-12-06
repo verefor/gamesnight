@@ -140,7 +140,6 @@ export class UnoUi extends TableUi {
     const dot = el('span', 'pip');
     dot.style.background = lookups.colorOf(p.id) || '#5b6474';
     who.append(dot, el('span', 'tbl-name', lookups.nameOf(p.id) || p.name || '?'));
-    who.appendChild(el('span', 'tbl-chips', `🂠 ${p.cards}`));
     box.appendChild(who);
 
     if (state.uno?.id === p.id) box.appendChild(el('div', 'uno-alert', 'UNO? — catch!'));

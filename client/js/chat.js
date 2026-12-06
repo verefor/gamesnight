@@ -135,6 +135,12 @@ export class ChatUi {
     this.previewEl.className = 'chat-paste';
     this.previewEl.hidden = true;
     formEl.before(this.previewEl);
+    // True while the view should stay glued to the newest message. A scroll
+    // event only fires when scrollTop changes — the user scrolling away clears
+    // this, but image loads growing the log do NOT, so pending images can
+    // re-pin without yanking a user who scrolled up.
+    this.pinned = false;
+    this.log.addEventListener('scroll', () => { this.pinned = this.isNearBottom_(); });
   }
 
   reset(entries) {
@@ -150,14 +156,40 @@ export class ChatUi {
     this.clearPendingImage();
   }
 
+  // The log counts as "at the bottom" when within this many pixels of it.
+  static NEAR_BOTTOM_PX = 48;
+
+  isNearBottom_() {
+    return this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < ChatUi.NEAR_BOTTOM_PX;
+  }
+
+  // Images load after the row is in the DOM and grow the log — re-pin the
+  // scroll on load. By the time `load` fires, layout has already absorbed the
+  // image's height, so the near-bottom check would wrongly see the user as
+  // scrolled up; use the pinned flag instead (user scrolls clear it, image
+  // growth does not).
+  pinImages_(row) {
+    for (const img of row.querySelectorAll('img')) {
+      if (img.complete) continue;
+      img.addEventListener('load', () => {
+        if (this.pinned) this.log.scrollTop = this.log.scrollHeight;
+      }, { once: true });
+    }
+  }
+
   // Re-render all rows so renamed/recolored players update their past messages.
   refresh() {
-    const atBottom = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 48;
+    const atBottom = this.isNearBottom_();
     const scrollTop = this.log.scrollTop;
     this.log.textContent = '';
     for (const e of this.entries) this.renderRow(e, { keepScroll: true });
-    if (atBottom) this.log.scrollTop = this.log.scrollHeight;
-    else this.log.scrollTop = scrollTop;
+    if (atBottom) {
+      this.log.scrollTop = this.log.scrollHeight;
+      this.pinned = true;
+      for (const row of this.log.children) this.pinImages_(row);
+    } else {
+      this.log.scrollTop = scrollTop;
+    }
   }
 
   append(entry) {
@@ -210,7 +242,7 @@ export class ChatUi {
   }
 
   renderRow(entry, { keepScroll = false } = {}) {
-    const nearBottom = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 48;
+    const nearBottom = this.isNearBottom_();
     const row = document.createElement('div');
     if (entry.system) {
       row.className = 'msg system';
@@ -247,7 +279,11 @@ export class ChatUi {
       }
     }
     this.log.appendChild(row);
-    if (!keepScroll && nearBottom) this.log.scrollTop = this.log.scrollHeight;
+    if (!keepScroll && nearBottom) {
+      this.log.scrollTop = this.log.scrollHeight;
+      this.pinned = true;
+      this.pinImages_(row);
+    }
   }
 
   setEnabled(on) {

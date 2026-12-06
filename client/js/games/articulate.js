@@ -121,7 +121,7 @@ export class ArticulateUi extends DrawCanvas {
       box.appendChild(el('h2', 'gp-title ' + (names ? 'win' : 'lose'), names ? `🏆 ${names}` : 'Game over!'));
       box.appendChild(el('p', 'gp-sub', win ? 'You guessed your way to the top!' : 'All pictures drawn — most points wins.'));
       box.appendChild(standingsList({
-        entries: result.entries.map((e) => ({ ...e, chips: e.score })),
+        entries: result.entries,
         winners: result.winners,
         lookups: this.lookups(),
         unit: 'pts',

@@ -1050,6 +1050,15 @@ button:hover { filter: brightness(1.08); }
 
 /* ---------- grid rush ---------- */
 
+/* Shared layout for Grid Rush + Dodgeball: center the game box like the other
+   game screens (board max-width is 980px, so the head/hint align to its edges). */
+.gridrush, .dodge {
+  max-width: 980px; margin: 0 auto;
+  display: flex; flex-direction: column; gap: 12px; min-height: 100%;
+}
+.gridrush.over, .dodge.over { padding-top: 4vh; text-align: center; }
+.gridrush.over .gr-standings, .dodge.over .gr-standings { margin: 0 auto; width: 100%; }
+
 .gr-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
 .gr-title { margin: 0; font-size: 22px; }
 .gr-title.win { color: var(--accent); }

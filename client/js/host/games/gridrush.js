@@ -130,7 +130,8 @@ class GridRush {
   finish(singleSurvivor = false) {
     this.phase = 'over';
     this.stop();
-    const entries = [...this.scores.keys()].map((id) => ({ id, points: this.scores.get(id).points }));
+    const entries = [...this.scores.keys()]
+      .map((id) => ({ id, points: this.scores.get(id).points, claims: this.scores.get(id).claims }));
     entries.sort((a, b) => b.points - a.points);
     let place = 0;
     entries.forEach((e, i) => {
