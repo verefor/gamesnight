@@ -19,6 +19,7 @@ import { DobbleUi } from './dobble.js';
 import { ScattergoriesUi } from './scattergories.js';
 import { DodgeballUi } from './dodgeball.js';
 import { CodenamesUi } from './codenames.js';
+import { LetterJamUi } from './letterjam.js';
 
 export const GAME_UIS = {
   hangman: HangmanUi,
@@ -40,4 +41,5 @@ export const GAME_UIS = {
   scattergories: ScattergoriesUi,
   dodgeball: DodgeballUi,
   codenames: CodenamesUi,
+  letterjam: LetterJamUi,
 };

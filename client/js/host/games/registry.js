@@ -20,8 +20,9 @@ import * as scattergories from './scattergories.js';
 import * as liarsdice from './liarsdice.js';
 import * as dodgeball from './dodgeball.js';
 import * as codenames from './codenames.js';
+import * as letterjam from './letterjam.js';
 
-const modules = [hangman, boggle, blackjack, poker, gofish, uno, liarsdice, bomber, mafia, imposter, imposterq, secrethitler, gridrush, freedraw, articulate, dobble, scattergories, dodgeball, codenames];
+const modules = [hangman, boggle, blackjack, poker, gofish, uno, liarsdice, bomber, mafia, imposter, imposterq, secrethitler, gridrush, freedraw, articulate, dobble, scattergories, dodgeball, codenames, letterjam];
 
 export const GAMES = new Map(modules.map((m) => [m.meta.id, m]));
 
