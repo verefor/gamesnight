@@ -1,7 +1,7 @@
 // Go Fish: the classic ask-and-draw game. Everyone gets a hand; on your turn
 // you ask one opponent for one rank you already hold — if they have any cards
 // of that rank they must hand over all of them and you go again; otherwise you
-// "go fish", drawing from the ocean. Collecting bookSize cards of a rank lays
+// "go fish", drawing from the deck. Collecting bookSize cards of a rank lays
 // a book (public). Most books when play ends wins.
 //
 // On launch there is a settings page (phase 'settings') where any player can
@@ -9,16 +9,17 @@
 // turn timer. When everyone is ready the cards are dealt.
 //
 // Privacy: hands are private. A player's view contains their own cards only;
-// everyone else shows a card count. Books and the ocean size are public.
+// everyone else shows a card count. Books and the deck size are public, and a
+// laid book's cards go out face up.
 //
 // Play flow: settings → play (turns rotate; successful asks and fished cards
 // keep the turn) → over. The game ends when every book is made, or when the
-// ocean is dry and a full round of asks moves no cards (stall guard). Leavers'
-// cards return to the ocean so every book can still be completed.
+// deck is dry and a full round of asks moves no cards (stall guard). Leavers'
+// cards return to the deck so every book can still be completed.
 //
-// Tests can inject a fixed deck via `create(ctx)` with `ctx.deck` (the ocean,
-// dealt as-is: one card per player per pass) and `ctx.rng` (also drives the
-// AFK auto-ask).
+// Tests can inject a fixed deck via `create(ctx)` with `ctx.deck` (the draw
+// pile, dealt as-is: one card per player per pass) and `ctx.rng` (also drives
+// the AFK auto-ask).
 
 import {
   RANKS, clampInt, buildDeck, shuffle, GameTimer, ReadyGate, computeStandings,
@@ -27,7 +28,7 @@ import {
 export const meta = {
   id: 'gofish',
   name: 'Go Fish',
-  desc: 'Ask opponents for ranks to complete books. Most books when the ocean runs dry wins.',
+  desc: 'Ask opponents for ranks to complete books. Most books when the deck runs dry wins.',
   category: 'card',
   minPlayers: 2,
   maxPlayers: 6,
@@ -95,14 +96,15 @@ class GoFish {
     this.readyGate = new ReadyGate();
     this.rng = typeof ctx.rng === 'function' ? ctx.rng : Math.random;
     this.pendingDeck = Array.isArray(ctx.deck) ? [...ctx.deck] : null; // tests
-    this.ocean = []; // the draw pile
+    this.deck = []; // the draw pile
     this.order = []; // seating order (player ids at deal time)
     this.hands = new Map(); // playerId -> [card codes]
-    this.books = new Map(); // playerId -> completed book count
+    this.books = new Map(); // playerId -> laid books, each an array of card codes
+    this.drawn = new Map(); // playerId -> codes just drawn (raised in their hand)
     this.done = new Set(); // players out of cards with nothing left to draw
     this.turnIdx = -1; // index into order of the player deciding
     this.turn = null; // player id whose turn it is (drives roster badge)
-    this.quietTurns = 0; // dry-ocean asks in a row with no card moving (stall guard)
+    this.quietTurns = 0; // dry-deck asks in a row with no card moving (stall guard)
     this.log = []; // recent public events, oldest first
     this.names = new Map(); // id -> last known name (for leavers' log lines)
     this.timer = new GameTimer();
@@ -154,17 +156,18 @@ class GoFish {
     for (const p of roster) {
       this.names.set(p.id, p.name);
       this.hands.set(p.id, []);
-      this.books.set(p.id, 0);
+      this.books.set(p.id, []);
     }
-    this.ocean = this.pendingDeck ? [...this.pendingDeck] : shuffle(buildDeck(1), this.rng);
-    // Large tables deal fewer cards so the ocean never runs bone dry at the deal.
+    this.drawn = new Map();
+    this.deck = this.pendingDeck ? [...this.pendingDeck] : shuffle(buildDeck(1), this.rng);
+    // Large tables deal fewer cards so the deck never runs bone dry at the deal.
     const per = Math.min(this.settings.handSize, Math.floor(52 / n));
     for (let i = 0; i < per; i++) {
       for (const id of this.order) this.hands.get(id).push(this.draw());
     }
     for (const id of this.order) this.layBooks(id); // books dealt complete go down at once
     this.quietTurns = 0;
-    this.addLog(`Cards dealt — ${this.ocean.length} left in the ocean. ${this.name(this.order[0])} goes first.`);
+    this.addLog(`Cards dealt — ${this.deck.length} left in the deck. ${this.name(this.order[0])} goes first.`);
     this.phase = 'play';
     this.turnIdx = n - 1;
     this.turn = null;
@@ -172,7 +175,7 @@ class GoFish {
   }
 
   draw() {
-    return this.ocean.length ? this.ocean.shift() : null;
+    return this.deck.length ? this.deck.shift() : null;
   }
 
   // ---------- turns ----------
@@ -195,17 +198,19 @@ class GoFish {
     this.endGame();
   }
 
-  // A player with no cards draws one from the ocean; with a dry ocean they
+  // A player with no cards draws one from the deck; with a dry deck they
   // are done. Returns false when the player is out of the game.
   ensureHand(id) {
     if ((this.hands.get(id) ?? []).length > 0) return true;
-    if (this.ocean.length === 0) {
+    if (this.deck.length === 0) {
       this.done.add(id);
       this.addLog(`${this.name(id)} is out of cards.`);
       return false;
     }
-    this.hands.get(id).push(this.draw());
-    this.addLog(`${this.name(id)} restocks from the ocean.`);
+    const card = this.draw();
+    this.hands.get(id).push(card);
+    this.drawn.set(id, [card]); // raised in their hand until they next act
+    this.addLog(`${this.name(id)} restocks from the deck.`);
     return true;
   }
 
@@ -233,6 +238,7 @@ class GoFish {
   }
 
   performAsk(askerId, targetId, rank) {
+    this.drawn.delete(askerId); // their last draw has been seen and acted on
     const hand = this.hands.get(askerId);
     const target = this.hands.get(targetId) ?? [];
     const caught = target.filter((c) => rankOf(c) === rank);
@@ -246,7 +252,10 @@ class GoFish {
     }
     this.addLog(`${this.name(askerId)} asked ${this.name(targetId)} for ${rankName(rank)} — go fish!`);
     const card = this.draw();
-    if (card) hand.push(card);
+    if (card) {
+      hand.push(card);
+      this.drawn.set(askerId, [card]); // raised until their next ask
+    }
     if (card && rankOf(card) === rank) {
       this.quietTurns = 0;
       this.addLog(`${this.name(askerId)} fished the card they asked for — go again!`);
@@ -255,12 +264,12 @@ class GoFish {
     }
     if (card) {
       this.quietTurns = 0; // fresh card, fresh information
-      this.addLog(`${this.name(askerId)} drew from the ocean.`);
+      this.addLog(`${this.name(askerId)} drew from the deck.`);
       this.layBooks(askerId); // the draw itself may complete a book
     } else {
-      // Dry ocean: nothing moves — a full round of empty asks ends the game.
+      // Dry deck: nothing moves — a full round of empty asks ends the game.
       this.quietTurns += 1;
-      this.addLog('The ocean is empty.');
+      this.addLog('The deck is empty.');
       if (this.quietTurns >= this.activeCount()) return this.endGame();
     }
     this.nextTurn(this.turnIdx);
@@ -280,14 +289,25 @@ class GoFish {
       const rank = [...counts.entries()].find(([, n]) => n >= size)?.[0];
       if (rank === undefined) break;
       let need = size;
+      const book = [];
       for (let i = hand.length - 1; i >= 0 && need > 0; i--) {
         if (rankOf(hand[i]) === rank) {
+          book.unshift(hand[i]);
           hand.splice(i, 1);
           need -= 1;
         }
       }
-      this.books.set(id, (this.books.get(id) || 0) + 1);
+      const laid = this.books.get(id);
+      if (Array.isArray(laid)) laid.push(book);
+      else this.books.set(id, [book]);
       this.addLog(`${this.name(id)} completed a book of ${rankName(rank)}.`);
+    }
+    // A drawn card that just booked away is no longer new in the hand.
+    const drawn = this.drawn.get(id);
+    if (drawn) {
+      const keep = drawn.filter((c) => this.hands.get(id).includes(c));
+      if (keep.length) this.drawn.set(id, keep);
+      else this.drawn.delete(id);
     }
     if (this.totalBooks() >= 52 / this.settings.bookSize) this.endGame();
   }
@@ -298,7 +318,7 @@ class GoFish {
 
   totalBooks() {
     let sum = 0;
-    for (const n of this.books.values()) sum += n;
+    for (const laid of this.books.values()) sum += laid.length;
     return sum;
   }
 
@@ -346,7 +366,7 @@ class GoFish {
     if (this.phase === 'over') return;
     this.timer.clear();
     this.turn = null;
-    const { entries, winners } = computeStandings(this.ctx.players(), (pid) => this.books.get(pid) ?? 0);
+    const { entries, winners } = computeStandings(this.ctx.players(), (pid) => (this.books.get(pid) ?? []).length);
     this.standings = entries;
     this.winners = winners;
     this.phase = 'over';
@@ -378,13 +398,14 @@ class GoFish {
       }
       return;
     }
-    // Their cards return to the ocean (shuffled in) so books stay completable.
+    // Their cards return to the deck (shuffled in) so books stay completable.
     const hand = this.hands.get(id);
     if (hand && hand.length) {
-      this.ocean.push(...hand);
-      shuffle(this.ocean, this.rng);
+      this.deck.push(...hand);
+      shuffle(this.deck, this.rng);
       this.hands.set(id, []);
     }
+    this.drawn.delete(id);
     this.done.add(id);
     if (this.turn === id) {
       this.timer.clear();
@@ -397,7 +418,8 @@ class GoFish {
   // ---------- views ----------
 
   // Per-player view. Hands are private: only the recipient's own cards are
-  // sent — everyone else appears as a card count. The ocean stays a count.
+  // sent — everyone else appears as a card count. The deck stays a count;
+  // laid books are public and go out face up, as does the last drawn card.
   view(id) {
     const base = {
       game: meta.id,
@@ -413,17 +435,20 @@ class GoFish {
     }
     const rosterIds = this.ctx.players().map((p) => p.id);
     const inGame = new Set(this.order);
+    const hand = [...(this.hands.get(id) ?? [])].sort(handSort);
     return {
       ...base,
-      ocean: this.ocean.length,
+      deck: this.deck.length,
       totalBooks: 52 / this.settings.bookSize,
       booksMade: this.totalBooks(),
-      hand: [...(this.hands.get(id) ?? [])].sort(handSort),
+      hand,
+      drawn: (this.drawn.get(id) ?? []).filter((c) => hand.includes(c)),
       players: this.order.map((pid) => ({
         id: pid,
         name: this.names.get(pid) ?? null,
         cards: this.hands.get(pid)?.length ?? 0,
-        books: this.books.get(pid) ?? 0,
+        books: (this.books.get(pid) ?? []).length,
+        bookCards: this.books.get(pid) ?? [],
         out: this.done.has(pid),
       })),
       log: this.log.slice(-8),

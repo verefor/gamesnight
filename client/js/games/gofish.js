@@ -1,5 +1,5 @@
 // Go Fish client UI. Renders the per-player view sent by the server — the
-// server owns the ocean, the books and every rule; the client only draws.
+// server owns the deck, the books and every rule; the client only draws.
 // Opponents appear as face-down stacks (cardEl(null) backs), your own hand as
 // real cards; the ask controls reuse the shared table-button styles.
 import {
@@ -63,7 +63,7 @@ export class GoFishUi extends TableUi {
     felt.appendChild(el('div', 'tbl-rules',
       `Books of ${state.settings.bookSize} · ${state.settings.handSize} cards dealt` +
       ' · ask for a rank you hold — a hit goes again, a miss goes fishing'));
-    felt.appendChild(this.buildOcean(state));
+    felt.appendChild(this.buildDeck(state));
     felt.appendChild(this.buildSeats(state));
     felt.appendChild(this.buildMyHand(state));
     felt.appendChild(this.buildLog(state));
@@ -72,12 +72,12 @@ export class GoFishUi extends TableUi {
     return box;
   }
 
-  buildOcean(state) {
-    const row = el('div', 'gf-oceanrow');
+  buildDeck(state) {
+    const row = el('div', 'gf-deckrow');
     const pile = el('div', 'gf-pile');
-    const backs = Math.min(3, Math.max(1, Math.ceil(state.ocean / 8)));
+    const backs = Math.min(3, Math.max(1, Math.ceil(state.deck / 8)));
     for (let i = 0; i < backs; i++) pile.appendChild(cardEl(null));
-    pile.appendChild(el('span', 'pk-pot', `Ocean: ${state.ocean}`));
+    pile.appendChild(el('span', 'pk-pot', `Deck: ${state.deck}`));
     row.appendChild(pile);
     row.appendChild(el('span', 'pk-pot', `Books: ${state.booksMade}/${state.totalBooks}`));
     return row;
@@ -115,15 +115,28 @@ export class GoFishUi extends TableUi {
     if (p.cards > 7) hand.appendChild(el('span', 'tbl-flag', `+${p.cards - 7}`));
     box.appendChild(hand);
 
+    // Laid books sit under the hand, face up in deck-style piles.
+    const laid = p.bookCards ?? [];
+    if (laid.length) {
+      const bookRow = el('div', 'gf-bookrow');
+      for (const book of laid) {
+        const pile = el('div', 'gf-pile gf-book');
+        for (const code of book) pile.appendChild(cardEl(code));
+        bookRow.appendChild(pile);
+      }
+      box.appendChild(bookRow);
+    }
+
     const who = el('div', 'tbl-who');
     const dot = el('span', 'pip');
     dot.style.background = lookups.colorOf(p.id) || '#5b6474';
     who.append(dot, el('span', 'tbl-name', lookups.nameOf(p.id) || p.name || '?'));
-    who.appendChild(el('span', 'tbl-chips', `📚 ${p.books}`));
     box.appendChild(who);
 
-    box.appendChild(el('div', 'tbl-betline' + (p.out ? ' out' : ''),
-      p.out ? 'Out of cards' : `${p.cards} card${p.cards === 1 ? '' : 's'}`));
+    const line = p.out ? 'Out of cards'
+      : `${p.cards} card${p.cards === 1 ? '' : 's'}` +
+        (p.books ? ` ${p.books} book${p.books === 1 ? '' : 's'}` : '');
+    box.appendChild(el('div', 'tbl-betline' + (p.out ? ' out' : ''), line));
     return box;
   }
 
@@ -131,7 +144,11 @@ export class GoFishUi extends TableUi {
     const wrap = el('div', 'gf-mine');
     wrap.appendChild(el('div', 'tbl-dealer-label', 'Your hand'));
     const row = el('div', 'gf-handrow');
-    for (const code of state.hand) row.appendChild(cardEl(code));
+    for (const code of state.hand) {
+      const card = cardEl(code);
+      if (state.drawn?.includes(code)) card.classList.add('drawn'); // freshly fished
+      row.appendChild(card);
+    }
     wrap.appendChild(row);
     return wrap;
   }

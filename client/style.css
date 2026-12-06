@@ -657,12 +657,15 @@ button:hover { filter: brightness(1.08); }
 .tbl-actions .pk-fold:hover:not(:disabled) { border-color: var(--danger); }
 
 /* ---------- go fish (uses the shared .tbl-* table styles) ---------- */
-.gf-oceanrow { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; align-items: center; }
+.gf-deckrow { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; align-items: center; }
 .gf-pile { display: flex; align-items: center; }
 .gf-pile .tbl-card + .tbl-card { margin-left: -34px; }
 .gf-pile .pk-pot { margin-left: 14px; }
 .gf-mine { display: flex; flex-direction: column; gap: 6px; align-items: center; }
-.gf-handrow { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.gf-handrow { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
+.gf-handrow .tbl-card { transition: transform 0.15s ease; }
+.gf-handrow .tbl-card.drawn { transform: translateY(-8px); }
+.gf-bookrow { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
 .gf-log {
   max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 3px;
   font-size: 12px; color: rgba(255, 255, 255, 0.45); text-align: center;

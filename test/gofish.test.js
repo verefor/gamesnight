@@ -11,8 +11,8 @@ import { makeRoom, connect, join, waitFor, lastOf, lastView, waitForView, waitFo
 const P = (id) => ({ id, name: id.toUpperCase(), color: '#ffffff' });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// `deck` is the ocean: dealt as-is, one card per player per pass (p1, p2, …
-// p1, p2, …). Anything not arranged lands in the ocean in buildDeck order.
+// `deck` is the deck: dealt as-is, one card per player per pass (p1, p2, …
+// p1, p2, …). Anything not arranged lands in the deck in buildDeck order.
 function makeSession(players, { deck, settings, rng } = {}) {
   let ended = false;
   const ctx = {
@@ -49,7 +49,7 @@ const until = async (fn, ms = 5000) => {
 
 // Two players: p1 holds A–7 of spades, p2 holds 2–8 of hearts (no ace).
 const TWO_PLAYER_DEALT = ['AS', '2H', '2S', '3H', '3S', '4H', '4S', '5H', '5S', '6H', '6S', '7H', '7S', '8H'];
-function twoPlayerOcean(extraRest = []) {
+function twoPlayerDeck(extraRest = []) {
   const used = new Set(TWO_PLAYER_DEALT);
   const rest = buildDeck(1).filter((c) => !used.has(c) && !extraRest.includes(c));
   return [...TWO_PLAYER_DEALT, ...extraRest, ...rest];
@@ -73,8 +73,8 @@ test('rank helpers: codes, names and plural labels', () => {
   assert.equal(rankLabel('A', 1), '1 Ace');
 });
 
-test('gofish: settings phase, ready gate, deal, privacy, ocean count', () => {
-  const { s } = makeSession([P('p1'), P('p2')], { deck: twoPlayerOcean() });
+test('gofish: settings phase, ready gate, deal, privacy, deck count', () => {
+  const { s } = makeSession([P('p1'), P('p2')], { deck: twoPlayerDeck() });
   let v = s.view('p1');
   assert.equal(v.phase, 'settings');
   assert.equal(v.game, 'gofish');
@@ -88,36 +88,39 @@ test('gofish: settings phase, ready gate, deal, privacy, ocean count', () => {
   v = s.view('p1');
   assert.equal(v.phase, 'play');
   assert.equal(v.turn, 'p1');
-  // p1 = ocean[0,2,…,12] = A–7 of spades; p2 = 2–8 of hearts.
+  // p1 = deck[0,2,…,12] = A–7 of spades; p2 = 2–8 of hearts.
   assert.deepEqual(v.hand, ['AS', '2S', '3S', '4S', '5S', '6S', '7S']);
-  assert.equal(v.ocean, 38);
+  assert.equal(v.deck, 38);
   assert.equal(v.booksMade, 0);
   assert.equal(v.totalBooks, 13);
   assert.equal(seatOf(v, 'p1').cards, 7);
   assert.equal(seatOf(v, 'p2').cards, 7);
   assert.equal(seatOf(v, 'p1').books, 0);
+  assert.deepEqual(seatOf(v, 'p1').bookCards, [], 'no books laid at the deal here');
+  assert.deepEqual(v.drawn, [], 'nothing drawn yet');
 
   // privacy: opponent hands are counts only — the payload carries no codes
   const theirs = s.view('p2');
   assert.deepEqual(theirs.hand, ['2H', '3H', '4H', '5H', '6H', '7H', '8H']);
   assert.equal(seatOf(theirs, 'p1').cards, 7);
   assert.equal(JSON.stringify(seatOf(theirs, 'p1')).includes('"AS"'), false, 'no card codes for opponents');
-  assert.equal('deck' in v, false, 'the ocean never reaches the client');
+  assert.equal(typeof v.deck, 'number', 'the deck reaches the client only as a count');
   assert.ok(v.log.some((l) => l.includes('goes first')));
 });
 
 test('gofish: a hit hands over every matching card and keeps the turn', () => {
-  const { s } = makeSession([P('p1'), P('p2')], { deck: twoPlayerOcean() });
+  const { s } = makeSession([P('p1'), P('p2')], { deck: twoPlayerDeck() });
   ready(s, 'p1');
   ready(s, 'p2');
-  // p2 holds no aces — a miss draws 8S (first ocean card) and passes the turn.
+  // p2 holds no aces — a miss draws 8S (first deck card) and passes the turn.
   ask(s, 'p1', 'p2', 'A');
   let v = s.view('p1');
   assert.equal(v.turn, 'p2');
   assert.deepEqual(v.hand, ['AS', '2S', '3S', '4S', '5S', '6S', '7S', '8S']);
-  assert.equal(v.ocean, 37);
+  assert.equal(v.deck, 37);
+  assert.deepEqual(v.drawn, ['8S'], 'the drawn card is flagged for the raise');
   assert.ok(v.log.some((l) => l.includes('asked P2 for Aces — go fish!')));
-  assert.ok(v.log.some((l) => l.includes('drew from the ocean')));
+  assert.ok(v.log.some((l) => l.includes('drew from the deck')));
 
   // p2 holds exactly one two — a hit takes it and p2 goes again.
   ask(s, 'p2', 'p1', '2');
@@ -125,6 +128,7 @@ test('gofish: a hit hands over every matching card and keeps the turn', () => {
   assert.equal(v.turn, 'p2', 'a hit goes again');
   assert.equal(seatOf(v, 'p2').cards, 8);
   assert.equal(seatOf(v, 'p1').cards, 7, 'p1 lost the 2S');
+  assert.deepEqual(v.drawn, ['8S'], 'the raise persists until p1 asks again');
   assert.ok(v.log.some((l) => l.includes('took 1 Two from P1')));
 
   // invalid asks are rejected: rank not held, self, done/unknown target, not your turn
@@ -136,7 +140,7 @@ test('gofish: a hit hands over every matching card and keeps the turn', () => {
 });
 
 test('gofish: fishing the asked rank goes again', () => {
-  const deck = twoPlayerOcean(['AC']); // AC sits on top of the ocean
+  const deck = twoPlayerDeck(['AC']); // AC sits on top of the deck
   const { s } = makeSession([P('p1'), P('p2')], { deck });
   ready(s, 'p1');
   ready(s, 'p2');
@@ -144,13 +148,14 @@ test('gofish: fishing the asked rank goes again', () => {
   const v = s.view('p1');
   assert.equal(v.turn, 'p1', 'fished the asked card — go again');
   assert.ok(v.hand.includes('AC'));
-  assert.equal(v.ocean, 37);
+  assert.equal(v.deck, 37);
+  assert.deepEqual(v.drawn, ['AC'], 'the fished card is flagged for the raise');
   assert.ok(v.log.some((l) => l.includes('fished the card they asked for')));
 });
 
 test('gofish: a drawn card that completes a book lays it down (turn still passes)', () => {
   // p1 holds 4S; the miss-draw of 4D pairs it in pairs mode → book laid at once.
-  const deck = twoPlayerOcean(['4D']);
+  const deck = twoPlayerDeck(['4D']);
   const { s } = makeSession([P('p1'), P('p2')], { deck, settings: { bookSize: 2, turnSeconds: 0 } });
   ready(s, 'p1');
   ready(s, 'p2');
@@ -158,8 +163,10 @@ test('gofish: a drawn card that completes a book lays it down (turn still passes
   const v = s.view('p1');
   assert.equal(v.turn, 'p2', 'a book from a plain draw does not keep the turn');
   assert.equal(seatOf(v, 'p1').books, 1);
+  assert.deepEqual(seatOf(v, 'p1').bookCards, [['4S', '4D']], 'the book shows face up under the hand');
   assert.equal(v.booksMade, 1);
   assert.deepEqual(v.hand, ['AS', '2S', '3S', '5S', '6S', '7S'], 'both fours booked away');
+  assert.deepEqual(v.drawn, [], 'the booked draw is no longer raised');
   assert.ok(v.log.some((l) => l.includes('completed a book of Fours')));
 });
 
@@ -190,7 +197,7 @@ test('gofish: turn timer auto-asks for AFK players', async () => {
   // rng = () => 0: auto-ask plays hand[0] (AS → 'A') at targets[0] (p2).
   // p2 holds no ace → miss → draw → turn passes.
   const { s } = makeSession([P('p1'), P('p2')], {
-    deck: twoPlayerOcean(),
+    deck: twoPlayerDeck(),
     settings: { turnSeconds: 1 },
     rng: () => 0,
   });
@@ -199,7 +206,7 @@ test('gofish: turn timer auto-asks for AFK players', async () => {
   assert.equal(s.view('p1').turn, 'p1');
   await until(() => s.view('p1').turn === 'p2', 10000);
   const v = s.view('p1');
-  assert.equal(v.ocean, 37, 'the auto-ask drew from the ocean');
+  assert.equal(v.deck, 37, 'the auto-ask drew from the deck');
 });
 
 test('gofish: full pairs game plays out to standings with books on the board', () => {
@@ -222,7 +229,7 @@ test('gofish: full pairs game plays out to standings with books on the board', (
   assert.equal(v.standings.length, 2);
   assert.ok(v.winners.length >= 1, 'someone holds books');
   // Two book-free hands can hold at most one card per rank (26), so at least
-  // 13 of the 26 pair-books are on the table when the ocean runs dry.
+  // 13 of the 26 pair-books are on the table when the deck runs dry.
   assert.ok(v.standings[0].chips >= 13, `top books ${v.standings[0].chips} >= 13`);
   assert.equal(v.winners.includes(v.standings[0].id), true);
   assert.equal(typeof v.standings[0].place, 'number');
@@ -247,12 +254,12 @@ test('gofish: quads game plays out to standings too', () => {
   assert.equal(v.phase, 'over');
   assert.equal(v.standings.length, 3);
   assert.equal(v.standings[0].place, 1);
-  // Quads games can legitimately stall bookless (the dry-ocean round rule),
+  // Quads games can legitimately stall bookless (the dry-deck round rule),
   // so only the shape is asserted here — the pairs driver asserts the counts.
   assert.ok(Array.isArray(v.winners));
 });
 
-test('gofish: leaver cards return to the ocean; turn leaver passes the turn', () => {
+test('gofish: leaver cards return to the deck; turn leaver passes the turn', () => {
   const dealt = [];
   for (const r of ['A', '2', '3', '4', '5', '6', '7']) dealt.push(r + 'S', r + 'H', r + 'D');
   const used = new Set(dealt);
@@ -263,13 +270,13 @@ test('gofish: leaver cards return to the ocean; turn leaver passes the turn', ()
   ready(s, 'p2');
   ready(s, 'p3');
   assert.equal(s.view('p1').turn, 'p1');
-  assert.equal(s.view('p1').ocean, 31);
+  assert.equal(s.view('p1').deck, 31);
 
-  // p2 leaves mid-turn (p1 holds the turn): cards to the ocean, seat done.
+  // p2 leaves mid-turn (p1 holds the turn): cards to the deck, seat done.
   roster.splice(roster.findIndex((p) => p.id === 'p2'), 1);
   s.playerLeft('p2');
   let v = s.view('p1');
-  assert.equal(v.ocean, 38, 'p2 hand returned to the ocean');
+  assert.equal(v.deck, 38, 'p2 hand returned to the deck');
   assert.equal(seatOf(v, 'p2').out, true);
   assert.equal(seatOf(v, 'p2').cards, 0);
   assert.equal(v.turn, 'p1');
@@ -287,13 +294,13 @@ test('gofish: leaver cards return to the ocean; turn leaver passes the turn', ()
   s2.playerLeft('p1');
   v = s2.view('p2');
   assert.equal(v.turn, 'p2');
-  assert.equal(v.ocean, 38);
+  assert.equal(v.deck, 38);
   assert.equal(seatOf(v, 'p1').out, true);
 });
 
 test('gofish: everyone leaving aborts the game', () => {
   const roster = [P('p1'), P('p2')];
-  const { s, ended } = makeSession(roster, { deck: twoPlayerOcean() });
+  const { s, ended } = makeSession(roster, { deck: twoPlayerDeck() });
   ready(s, 'p1');
   ready(s, 'p2');
   roster.splice(0, 1);
@@ -345,16 +352,18 @@ test('gofish over WS: lobby lists it, settings sync, ready gate, hands stay priv
     const vb = lastView(b.messages);
     assert.ok(Array.isArray(vb.hand) && vb.hand.length >= 1);
     assert.equal(typeof vb.players.find((p) => p.id === aId).cards, 'number', 'Ann is a count for Bob');
-    assert.equal(JSON.stringify(vb.players.find((p) => p.id === aId)).includes('"AS"'), false, 'no card codes cross the wire');
+    // Ann's seat hides her hand, but laid books are public — check the rest.
+    const aSeat = vb.players.find((p) => p.id === aId);
+    assert.equal(JSON.stringify({ ...aSeat, bookCards: null }).includes('"AS"'), false, 'no card codes cross the wire');
 
     // Ann asks Bob for the first rank in her hand; something must move.
     const beforeLen = play.hand.length;
     const beforeBooks = play.booksMade;
-    const beforeOcean = play.ocean;
+    const beforeDeck = play.deck;
     const rank = rankOf(play.hand[0]);
     send(a, { t: 'gameAction', action: 'ask', player: bId, rank });
     const after = await waitForView(a, (v) =>
-      v.hand.length !== beforeLen || v.booksMade > beforeBooks || v.ocean < beforeOcean);
+      v.hand.length !== beforeLen || v.booksMade > beforeBooks || v.deck < beforeDeck);
     assert.ok(after, 'the ask resolved');
   } finally {
     await shutdown(s);
