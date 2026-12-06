@@ -832,6 +832,8 @@ class Impostor {
       players: this.order.map((pid) => ({ id: pid, name: this.names.get(pid) ?? null })),
       spectators: rosterIds.filter((pid) => !this.seated.has(pid)).map((pid) => ({ id: pid })),
       log: this.log.slice(-10),
+      // 'one' mode: the player currently giving a clue holds the turn.
+      turn: this.phase === 'turns' ? this.clueTurn : null,
     };
     if (this.phase === 'over') {
       return { ...common, result: this.result };

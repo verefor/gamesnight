@@ -517,7 +517,7 @@ class Articulate {
       deadline: this.phase === 'choosing' || this.phase === 'drawing' || this.phase === 'turnEnd'
         ? this.timer.deadline
         : 0,
-      turn: null,
+      turn: this.phase === 'choosing' || this.phase === 'drawing' ? this.drawerId : null,
       master: null,
     };
     switch (this.phase) {

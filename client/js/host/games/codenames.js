@@ -487,6 +487,8 @@ class Codenames {
       ...base,
       firstTeam: this.firstTeam,
       activeTeam: this.activeTeam,
+      // Clue phase: the active spymaster holds the turn (guess phase is collective).
+      turn: this.phase === 'clue' ? this.spymaster.get(this.activeTeam) ?? null : null,
       players: this.order.map((pid) => ({
         id: pid,
         name: this.names.get(pid) ?? null,

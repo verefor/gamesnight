@@ -76,24 +76,65 @@ button:hover { filter: brightness(1.08); }
 /* ---------- game screen ---------- */
 #game-screen { height: 100vh; display: grid; grid-template-rows: 52px 1fr; }
 #topbar {
+  position: relative;
   display: flex; align-items: center; gap: 14px; padding: 0 16px;
   border-bottom: 1px solid var(--line); background: var(--panel);
+}
+
+/* ---------- global turn indicator (whole-pill beacon, see turn-demo.html G) ---------- */
+#turn-indicator {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  width: 300px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 5px 14px; border-radius: 999px; font-size: 13px; font-weight: 700;
+  color: var(--pc, var(--accent));
+  background: color-mix(in srgb, var(--pc, var(--accent)) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--pc, var(--accent)) 45%, transparent);
+  white-space: nowrap; isolation: isolate; overflow: visible;
+  animation: ti-blink 1.8s ease-in-out infinite;
+}
+#turn-indicator .ti-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--pc, var(--accent)); flex: none; }
+#turn-indicator::before, #turn-indicator::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  border: 2px solid var(--pc, var(--accent)); opacity: 0; pointer-events: none;
+  animation: ti-ring 1.8s ease-out infinite;
+}
+#turn-indicator::after { animation-delay: 0.9s; }
+@keyframes ti-blink { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.45); } }
+@keyframes ti-ring {
+  0%        { transform: scale(1);    opacity: 0.8; }
+  75%, 100% { transform: scale(1.35); opacity: 0; }
+}
+/* one-shot pop when the turn lands on you */
+#turn-indicator.burst { animation: ti-burst 0.55s cubic-bezier(0.2, 0.9, 0.3, 1); }
+@keyframes ti-burst {
+  0%   { transform: translateX(-50%) scale(1);    filter: brightness(1); }
+  30%  { transform: translateX(-50%) scale(1.12); filter: brightness(1.6); }
+  100% { transform: translateX(-50%) scale(1);    filter: brightness(1); }
+}
+@media (max-width: 900px) {
+  #turn-indicator { display: none !important; } /* would overlap the room chip */
 }
 .brand { font-weight: 800; font-size: 16px; }
 .brand .accent { color: var(--accent); }
 #room-chip {
   width: auto; margin: 0 0 0 auto; padding: 6px 12px; font-size: 13px; font-weight: 700;
-  background: rgba(6, 214, 160, 0.1); border: 1px solid rgba(6, 214, 160, 0.4);
-  color: var(--accent); display: flex; align-items: center; gap: 6px; cursor: pointer;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line);
+  color: var(--muted); display: flex; align-items: center; gap: 6px; cursor: pointer;
+}
+/* chip color doubles as the connection state (was the header conn status) */
+#room-chip[data-conn="ok"] {
+  background: rgba(6, 214, 160, 0.1); border-color: rgba(6, 214, 160, 0.4); color: var(--accent);
+}
+#room-chip[data-conn="warn"] {
+  background: rgba(244, 180, 0, 0.1); border-color: rgba(244, 180, 0, 0.4); color: #f4b400;
+}
+#room-chip[data-conn="bad"] {
+  background: rgba(255, 107, 107, 0.1); border-color: rgba(255, 107, 107, 0.45); color: var(--danger);
 }
 #room-chip:hover { filter: brightness(1.15); }
 #room-chip .chip-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
 #room-chip .code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 1.5px; }
-#conn-status { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); }
-.dot { width: 9px; height: 9px; border-radius: 50%; background: #555; flex: none; }
-.dot.ok { background: #2ecc71; }
-.dot.warn { background: #f4b400; }
-.dot.bad { background: var(--danger); }
 #settings-btn {
   width: auto; margin: 0; padding: 7px 10px; font-size: 13px;
   background: transparent; color: var(--muted); border: 1px solid var(--line);
@@ -200,6 +241,8 @@ button:hover { filter: brightness(1.08); }
 }
 #players-table td { border: none; padding: 3px 0; vertical-align: middle; }
 #players-table .col-wins, #players-table .col-ping { text-align: right; white-space: nowrap; }
+#players-table .col-state { white-space: nowrap; }
+.state-badges { display: flex; align-items: center; gap: 4px; min-height: 18px; }
 #players-table tr.is-turn td { background: rgba(6, 214, 160, 0.1); }
 #players-table tr.is-turn td:first-child { border-radius: 8px 0 0 8px; }
 #players-table tr.is-turn td:last-child { border-radius: 0 8px 8px 0; }
@@ -283,10 +326,12 @@ button:hover { filter: brightness(1.08); }
 
 #toast {
   position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(8px);
+  z-index: 40; /* above the header + settings popover */
   background: #2b3140; color: var(--text); padding: 9px 16px; border-radius: 10px;
   font-size: 13.5px; opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); max-width: 80vw;
 }
+#toast.anchored { white-space: nowrap; } /* clamped into the viewport by toast() */
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
 /* ---------- results-screen vote bar ---------- */

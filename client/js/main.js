@@ -15,8 +15,6 @@ const gameScreen = $('game-screen');
 const nameInput = $('name-input');
 const codeInput = $('code-input');
 const joinStatus = $('join-status');
-const connDot = $('conn-dot');
-const connText = $('conn-text');
 const playersList = $('players-list');
 const playerCount = $('player-count');
 const board = $('board');
@@ -25,6 +23,8 @@ const lobbyView = $('lobby-view');
 const gameView = $('game-view');
 const endVoteBar = $('end-vote');
 const quitVoteBar = $('quit-vote');
+const turnIndicator = $('turn-indicator');
+const turnIndicatorLabel = turnIndicator.querySelector('.ti-label');
 
 const players = new Map(); // id -> { id, name, color }
 const pings = new Map(); // id -> measured RTT in ms (from host 'pings' broadcasts)
@@ -34,7 +34,8 @@ let lobbyState = null; // last `lobby` message: { games, votes }
 let activeGame = null; // { id, api, ui } while a game session is on screen
 let endedState = null; // last `ended` message: { game, votes } — results-screen vote
 let quitVotesState = null; // last `quitVotes` message: { playerId: true } — in-game quit vote
-let gameMeta = { turn: null, master: null }; // drives roster badges
+let gameMeta = { turn: null, master: null }; // drives roster badges + header turn indicator
+let lastTurnBurst = null; // player id the burst already fired for
 let hostId = null; // current host's player id (drives the roster star)
 
 // Every joiner mirrors the host's broadcasts; on host loss the elected
@@ -372,9 +373,9 @@ function hideRoomChip() {
 roomChip.addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(roomCode.replace(/-/g, ''));
-    toast('Room code copied');
+    toast('Room code copied', roomChip);
   } catch {
-    toast(roomCode); // clipboard blocked — at least show the code
+    toast(roomCode, roomChip); // clipboard blocked — at least show the code
   }
 });
 
@@ -765,12 +766,37 @@ function onStatus(state, delay, message) {
     reconnecting: delay ? `Reconnecting in ${Math.round(delay / 1000)}s…` : 'Reconnecting…',
     closed: 'Disconnected',
   }[state] || '';
-  connText.textContent = label;
-  connDot.className = 'dot ' + ({ connecting: 'warn', reconnecting: 'warn', connected: 'ok', closed: 'bad' }[state] || '');
+  // The room code chip is the connection indicator now: its color mirrors the
+  // state and the tooltip carries the details (e.g. reconnect countdown).
+  roomChip.dataset.conn = { connecting: 'warn', reconnecting: 'warn', connected: 'ok', closed: 'bad' }[state] || '';
+  roomChip.title = label ? `Copy room code — ${label}` : 'Copy room code';
   chat.setEnabled(state === 'connected');
 }
 
+// Global turn indicator in the header: beacons (whole-pill sonar rings) only when
+// it's YOUR turn — everyone else's turn is shown by the roster State column.
+// Hooked into renderRoster — every gameMeta change flows through there.
+function updateTurnIndicator() {
+  const mine = gameMeta.turn !== null && gameMeta.turn === selfId;
+  if (!mine) {
+    turnIndicator.classList.add('hidden');
+    turnIndicator.classList.remove('burst');
+    lastTurnBurst = null;
+    return;
+  }
+  turnIndicator.classList.remove('hidden');
+  turnIndicator.style.setProperty('--pc', players.get(selfId)?.color || 'var(--accent)');
+  turnIndicatorLabel.textContent = 'Your turn';
+  if (lastTurnBurst !== gameMeta.turn) {
+    lastTurnBurst = gameMeta.turn;
+    turnIndicator.classList.remove('burst');
+    void turnIndicator.offsetWidth; // restart the one-shot pop
+    turnIndicator.classList.add('burst');
+  }
+}
+
 function renderRoster() {
+  updateTurnIndicator();
   playersList.textContent = '';
   // Crown the top scorer(s); nobody is crowned while everyone sits at 0.
   let topWins = 0;
@@ -796,9 +822,16 @@ function renderRoster() {
     name.className = 'player-name';
     name.textContent = p.name + (p.id === selfId ? ' (you)' : '');
     playerId.append(dot, name);
-    if (gameMeta.master === p.id) playerId.append(badge('word', 'badge badge-master'));
-    if (gameMeta.turn === p.id) playerId.append(badge('turn', 'badge badge-turn'));
     playerCell.append(playerId);
+
+    // State column: houses the Master (word-giver) and Turn badges.
+    const stateCell = document.createElement('td');
+    stateCell.className = 'col-state';
+    const stateBadges = document.createElement('div');
+    stateBadges.className = 'state-badges';
+    if (gameMeta.master === p.id) stateBadges.append(badge('master', 'badge badge-master'));
+    if (gameMeta.turn === p.id) stateBadges.append(badge('turn', 'badge badge-turn'));
+    stateCell.append(stateBadges);
 
     const winsCell = document.createElement('td');
     winsCell.className = 'col-wins player-wins';
@@ -818,7 +851,7 @@ function renderRoster() {
     pingCell.textContent = Number.isFinite(rtt) ? `${rtt} ms` : '—';
     pingCell.title = 'Ping';
 
-    tr.append(playerCell, winsCell, pingCell);
+    tr.append(playerCell, stateCell, winsCell, pingCell);
     playersList.appendChild(tr);
   }
   playerCount.textContent = players.size ? `(${players.size})` : '';
@@ -832,9 +865,25 @@ function badge(text, cls) {
 }
 
 let toastTimer = null;
-function toast(text) {
+// anchor (optional element): the toast appears just below it instead of the
+// bottom of the screen — used for the room-code chip.
+function toast(text, anchor = null) {
   const el = $('toast');
   el.textContent = text;
+  const r = anchor && !anchor.classList.contains('hidden') ? anchor.getBoundingClientRect() : null;
+  if (r) {
+    el.classList.add('anchored');
+    const half = el.offsetWidth / 2 + 12; // keep the toast inside the viewport
+    const cx = Math.min(Math.max(r.left + r.width / 2, half), innerWidth - half);
+    el.style.left = `${Math.round(cx)}px`;
+    el.style.top = `${Math.round(r.bottom + 8)}px`;
+    el.style.bottom = 'auto';
+  } else {
+    el.classList.remove('anchored');
+    el.style.left = '50%';
+    el.style.top = 'auto';
+    el.style.bottom = '26px';
+  }
   el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), 2500);

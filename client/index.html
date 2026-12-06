@@ -35,7 +35,9 @@
     <header id="topbar">
       <span class="brand">Games<span class="accent">Night</span></span>
       <div id="quit-vote" class="hidden"></div>
-      <span id="conn-status"><span id="conn-dot" class="dot"></span><span id="conn-text"></span></span>
+      <div id="turn-indicator" class="hidden" role="status" aria-live="polite">
+        <span class="ti-dot" aria-hidden="true"></span><span class="ti-label">Your turn</span>
+      </div>
       <button id="room-chip" class="hidden" type="button" title="Copy room code">
         <span class="chip-label">Room</span> <span id="room-chip-code" class="code"></span>
       </button>
@@ -72,7 +74,7 @@
           <h2>Players <span id="player-count" class="count"></span></h2>
           <table id="players-table">
             <thead>
-              <tr><th class="col-player" scope="col">Player</th><th class="col-wins" scope="col">Wins</th><th class="col-ping" scope="col">Ping</th></tr>
+              <tr><th class="col-player" scope="col">Player</th><th class="col-state" scope="col">State</th><th class="col-wins" scope="col">Wins</th><th class="col-ping" scope="col">Ping</th></tr>
             </thead>
             <tbody id="players-list"></tbody>
           </table>
