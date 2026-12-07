@@ -179,9 +179,17 @@ test('waitConnected_ resolves when .info/connected is already true at attach', a
 
 test('goodbye files the bye through the unload-proof REST channel', async () => {
   const beacons = [];
-  const hadNavigator = typeof globalThis.navigator !== 'undefined';
-  const prevNavigator = globalThis.navigator;
-  globalThis.navigator = { sendBeacon: (url, blob) => { beacons.push({ url, blob }); return true; } };
+  // Node ≥21 defines `navigator` on globalThis as a getter-only property, so a
+  // plain assignment throws "Cannot set property navigator ... only a getter".
+  const navigatorDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const hadNavigator = navigatorDesc !== undefined;
+  const prevNavigator = hadNavigator ? navigatorDesc.get
+    ? undefined // getter-only (Node ≥21): value comes from the descriptor's getter
+    : navigatorDesc.value : undefined;
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { sendBeacon: (url, blob) => { beacons.push({ url, blob }); return true; } },
+    configurable: true,
+  });
   const net = new Net({ onMessage: () => {}, onStatus: () => {}, shadow: null });
   const relays = [];
   net.relaySend = (o) => relays.push(o);
@@ -205,8 +213,20 @@ test('goodbye files the bye through the unload-proof REST channel', async () => 
     net.goodbye();
     assert.equal(beacons.length, 0);
   } finally {
-    if (hadNavigator) globalThis.navigator = prevNavigator;
-    else delete globalThis.navigator;
+    if (hadNavigator) {
+      // Re-install the original descriptor verbatim (getter-only on Node ≥21).
+      const restore = { configurable: true, enumerable: navigatorDesc.enumerable };
+      if (navigatorDesc.get || navigatorDesc.set) {
+        restore.get = navigatorDesc.get;
+        restore.set = navigatorDesc.set;
+      } else {
+        restore.value = prevNavigator;
+        restore.writable = navigatorDesc.writable;
+      }
+      Object.defineProperty(globalThis, 'navigator', restore);
+    } else {
+      delete globalThis.navigator;
+    }
     net.hardClose_();
   }
 });
