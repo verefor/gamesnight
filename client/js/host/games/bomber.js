@@ -6,6 +6,8 @@
 // only report input (held direction + bomb presses) and draw whatever the
 // per-player view says. The tick interval is skipped when `ctx.noTimer` is
 // set (tests drive `tick()` manually — same pattern as blackjack's shoe).
+import { snapshotSession, restoreSession } from '../session-snapshot.js';
+
 export const meta = {
   id: 'bomber',
   name: 'Bomber',
@@ -42,7 +44,12 @@ const SPAWNS = [
 ];
 
 export function create(ctx) {
-  return new Bomber(ctx, typeof ctx.rng === 'function' ? ctx.rng : Math.random);
+  const session = new Bomber(ctx, typeof ctx.rng === 'function' ? ctx.rng : Math.random);
+  // Migration support (see session-snapshot.js): every game gets the
+  // same generic state serializer; timers are re-armed by resume().
+  session.snapshot = () => snapshotSession(session);
+  if (ctx.restore) restoreSession(session, ctx.restore.state);
+  return session;
 }
 
 function shuffle(arr, rng) {
@@ -338,6 +345,12 @@ class Bomber {
   }
 
   // ---------- per-player view ----------
+
+  // Re-arm the tick loop a migration froze (the raw interval handle never
+  // survives the host change).
+  resume() {
+    if (this.phase !== 'over') this.arm();
+  }
 
   view(id) {
     const me = this.players.get(id);

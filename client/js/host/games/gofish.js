@@ -21,6 +21,7 @@
 // pile, dealt as-is: one card per player per pass) and `ctx.rng` (also drives
 // the AFK auto-ask).
 
+import { snapshotSession, restoreSession } from '../session-snapshot.js';
 import {
   RANKS, clampInt, buildDeck, shuffle, GameTimer, ReadyGate, computeStandings,
 } from './shared.js';
@@ -85,7 +86,12 @@ function handSort(a, b) {
 }
 
 export function create(ctx) {
-  return new GoFish(ctx);
+  const session = new GoFish(ctx);
+  // Migration support (see session-snapshot.js): every game gets the
+  // same generic state serializer; timers are re-armed by resume().
+  session.snapshot = () => snapshotSession(session);
+  if (ctx.restore) restoreSession(session, ctx.restore.state);
+  return session;
 }
 
 class GoFish {
@@ -420,6 +426,14 @@ class GoFish {
   // Per-player view. Hands are private: only the recipient's own cards are
   // sent — everyone else appears as a card count. The deck stays a count;
   // laid books are public and go out face up, as does the last drawn card.
+  // Re-arm the turn timer a migration froze.
+  resume() {
+    if (this.phase === 'play' && this.timer.deadline > Date.now()) {
+      const id = this.turn;
+      this.timer.rearm(() => this.phase === 'play' && this.turn === id, () => this.turnExpired());
+    }
+  }
+
   view(id) {
     const base = {
       game: meta.id,

@@ -6,6 +6,8 @@
 // Same shape as Bomber: the server owns the whole simulation on a fixed tick
 // and clients only report clicks. The tick interval is skipped when
 // `ctx.noTimer` is set (tests drive `tick()` manually).
+import { snapshotSession, restoreSession } from '../session-snapshot.js';
+
 export const meta = {
   id: 'gridrush',
   name: 'Grid Rush',
@@ -32,7 +34,12 @@ const GRACE_TICKS = 2;       // claimable ~200ms after it stops rendering —
 const key = (x, y) => `${x},${y}`;
 
 export function create(ctx) {
-  return new GridRush(ctx, typeof ctx.rng === 'function' ? ctx.rng : Math.random);
+  const session = new GridRush(ctx, typeof ctx.rng === 'function' ? ctx.rng : Math.random);
+  // Migration support (see session-snapshot.js): every game gets the
+  // same generic state serializer; timers are re-armed by resume().
+  session.snapshot = () => snapshotSession(session);
+  if (ctx.restore) restoreSession(session, ctx.restore.state);
+  return session;
 }
 
 class GridRush {
@@ -169,6 +176,12 @@ class GridRush {
   }
 
   // ---------- per-player view ----------
+
+  // Re-arm the tick loop a migration froze (the raw interval handle never
+  // survives the host change).
+  resume() {
+    if (this.phase !== 'over') this.arm();
+  }
 
   view(id) {
     const base = {

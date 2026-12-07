@@ -16,6 +16,7 @@
 // `gameEvent` broadcasts instead of full-view resends; a client that misses an
 // event asks for a fresh view with `resync`.
 import { drawWordList } from '../data.js';
+import { snapshotSession, restoreSession } from '../session-snapshot.js';
 import { clampInt, GameTimer, ReadyGate, computeStandings } from './shared.js';
 
 export const meta = {
@@ -89,7 +90,12 @@ export function guessDistance(a, b) {
 }
 
 export function create(ctx) {
-  return new Articulate(ctx);
+  const session = new Articulate(ctx);
+  // Migration support (see session-snapshot.js): every game gets the
+  // same generic state serializer; timers are re-armed by resume().
+  session.snapshot = () => snapshotSession(session);
+  if (ctx.restore) restoreSession(session, ctx.restore.state);
+  return session;
 }
 
 class Articulate {
@@ -504,6 +510,35 @@ class Articulate {
   }
 
   // ---------- per-player view ----------
+
+  // Re-arm the timers a migration froze: drawing clock (+ hint schedule),
+  // word-choice window, turn-end intermission. Deadlines came from the
+  // snapshot; guards are phase-based, so stale arms refuse to fire.
+  resume() {
+    if (!this.timer.deadline) return;
+    const remaining = this.timer.deadline - Date.now();
+    if (remaining <= 0) return;
+    if (this.phase === 'choosing') {
+      this.timer.rearm(() => this.phase === 'choosing',
+        () => this.actionPickWord({ id: this.drawerId, name: '' }, { word: this.choices[0] }));
+    } else if (this.phase === 'drawing' && !this.ctx.noTimer) {
+      const tid = this.turnId;
+      this.timer.rearm(() => this.phase === 'drawing' && this.turnId === tid, () => this.endTurn());
+      this.clearHints();
+      const letters = [...this.word].filter((ch) => /[A-Za-z]/.test(ch)).length;
+      const revealCount = Math.min(this.settings.hints, Math.max(0, letters - 1));
+      const left = revealCount - this.maskedRevealed.length;
+      for (let k = 1; k <= left; k++) {
+        const h = setTimeout(() => {
+          if (this.phase === 'drawing' && this.turnId === tid) this.revealHint();
+        }, (remaining * k) / (left + 1));
+        h.unref?.();
+        this.hintTimers.push(h);
+      }
+    } else if (this.phase === 'turnEnd') {
+      this.timer.rearm(() => this.phase === 'turnEnd', () => this.nextTurn());
+    }
+  }
 
   view(id) {
     const base = {

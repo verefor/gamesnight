@@ -8,6 +8,10 @@
 // instead of a WebSocket.
 import { GAMES, gameMetas } from './games/registry.js';
 
+// Session checkpoints are debounced — a fast-paced game (strokes, claims)
+// would otherwise write to the relay on every action.
+const CHECKPOINT_DEBOUNCE_MS = 1500;
+
 // Session contract (see games/hangman.js for the reference implementation):
 //   create(ctx) -> { start(), action(player, msg), view(playerId),
 //                    playerJoined(player), playerLeft(id),
@@ -41,6 +45,9 @@ export class GameManager {
     // table configured the way it was. Keyed by game id; lives as long as the
     // room does.
     this.lastSettings = new Map();
+    // The host's player id — the departure flush removes them from the
+    // session before the migration snapshot is taken.
+    this.hostPlayerId = null;
   }
 
   lobbyMsg() {
@@ -151,7 +158,7 @@ export class GameManager {
     this.start(winner);
   }
 
-  start(gameId) {
+  start(gameId, restore = null) {
     const mod = GAMES.get(gameId);
     this.phase = 'game';
     this.votes.clear();
@@ -160,7 +167,7 @@ export class GameManager {
     this.leftVotes.clear();
     this.leftEndVotes.clear();
     this.lastGameId = gameId;
-    this.room.broadcast({ t: 'system', text: `${mod.meta.name} — starting!` });
+    this.room.broadcast({ t: 'system', text: restore ? `${mod.meta.name} — continuing!` : `${mod.meta.name} — starting!` });
     this.room.broadcast({ t: 'gameStart', game: gameId, name: mod.meta.name });
     this.session = mod.create({
       players: () => [...this.room.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color })),
@@ -172,15 +179,27 @@ export class GameManager {
       sendViews: () => this.sendViews(),
       end: () => this.endGame(),
       abort: (text) => this.abortGame(text),
+      // Host hand-off migration: the snapshot captured by the outgoing host.
+      // Games wire it up in create() (see session-snapshot.js); games without
+      // snapshot support ignore it and behave exactly as before.
+      restore: restore ?? null,
     });
-    // Rematch (or a re-vote for the same game): restore the settings the table
-    // used last time. Replayed through the session's own setSettings action so
-    // each game's clampSettings validates the saved values — stale or unknown
-    // keys are simply dropped.
-    const saved = this.lastSettings.get(gameId);
-    if (saved) this.session.action({ id: 'system', name: 'System' }, { action: 'setSettings', settings: saved });
-    // start() delivers the initial per-player views itself.
-    this.session.start();
+    if (restore) {
+      // State (settings included) came from the snapshot — just bring back
+      // the in-flight quit vote and re-arm the session's timers.
+      this.quitVotes = new Map(restore.quitVotes ?? []);
+      this.session.resume?.();
+    } else {
+      // Rematch (or a re-vote for the same game): restore the settings the
+      // table used last time. Replayed through the session's own setSettings
+      // action so each game's clampSettings validates the saved values —
+      // stale or unknown keys are simply dropped.
+      const saved = this.lastSettings.get(gameId);
+      if (saved) this.session.action({ id: 'system', name: 'System' }, { action: 'setSettings', settings: saved });
+      // start() delivers the initial per-player views itself.
+      this.session.start();
+    }
+    this.scheduleCheckpoint();
     this.broadcastQuitVotes(); // clients show the quit button with zero votes
   }
 
@@ -232,6 +251,58 @@ export class GameManager {
     for (const p of this.room.players.values()) {
       p.send({ t: 'game', state: this.session.view(p.id) });
     }
+    this.scheduleCheckpoint();
+  }
+
+  // ---------- host hand-off checkpoints ----------
+
+  // The live session's migration snapshot, or null when the phase is not a
+  // restorable running game (no session, or a game without snapshot support).
+  sessionSnapshot() {
+    if (this.phase !== 'game' || !this.session || !this.session.snapshot) return null;
+    try {
+      const state = this.session.snapshot();
+      if (!state || typeof state !== 'object') return null;
+      return { v: 1, ts: Date.now(), game: this.lastGameId, state, quitVotes: [...this.quitVotes] };
+    } catch {
+      return null; // a game whose state refuses to serialize just doesn't migrate
+    }
+  }
+
+  // Called after every state change (sendViews) — the actual write is
+  // debounced so a fast game doesn't hammer the relay.
+  scheduleCheckpoint() {
+    if (this.phase !== 'game' || !this.session?.snapshot) return;
+    clearTimeout(this.ckptTimer);
+    this.ckptTimer = setTimeout(() => this.checkpointNow(), CHECKPOINT_DEBOUNCE_MS);
+    this.ckptTimer.unref?.();
+  }
+
+  checkpointNow(hostGone = false) {
+    clearTimeout(this.ckptTimer);
+    this.ckptTimer = null;
+    if (this.phase !== 'game' || !this.session) return;
+    if (hostGone && this.hostPlayerId != null) {
+      // Departure flush: the outgoing host leaves the SESSION before the
+      // snapshot lands, so the adopter receives post-departure state and
+      // must not apply the departure twice. A game that cannot survive its
+      // host leaving (e.g. the hangman word master) aborts here — the
+      // snapshot then comes back null and the hand-off degrades to the
+      // lobby, exactly like the pre-migration behavior.
+      try { this.session.playerLeft?.(this.hostPlayerId); } catch {}
+      if (this.phase !== 'game' || !this.session) return;
+    }
+    const snap = this.sessionSnapshot();
+    if (snap) {
+      snap.hostGone = hostGone;
+      this.onCheckpoint?.(snap);
+    }
+  }
+
+  cancelCheckpoint() {
+    clearTimeout(this.ckptTimer);
+    this.ckptTimer = null;
+    this.onSessionEnd?.();
   }
 
   // Snapshot the live session's settings so a rematch of the same game can
@@ -246,6 +317,7 @@ export class GameManager {
   endGame() {
     if (this.phase !== 'game') return;
     this.saveSettings();
+    this.cancelCheckpoint(); // the round is over — its migration snapshot must not linger
     // Sessions expose their winners as `winners` or `result.winners` (array of
     // player ids) — see the games in host/games/. Count each id as a win and
     // broadcast the updated players so rosters pick up the new totals.
@@ -307,6 +379,7 @@ export class GameManager {
   abortGame(text) {
     if (this.phase !== 'game') return;
     this.saveSettings(); // the table config survives aborts too
+    this.cancelCheckpoint();
     this.session = null;
     this.phase = 'lobby';
     this.votes.clear();

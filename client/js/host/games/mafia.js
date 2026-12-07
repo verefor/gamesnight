@@ -10,6 +10,7 @@
 // the Detective's results only to the Detective. Deaths, the vote tally and
 // the day/night log are public.
 import { clampInt, shuffle, GameTimer, ReadyGate } from './shared.js';
+import { snapshotSession, restoreSession } from '../session-snapshot.js';
 
 export const meta = {
   id: 'mafia',
@@ -52,7 +53,12 @@ export function clampSettings(patch, prev = DEFAULT_SETTINGS) {
 const VOTE_SECONDS = 45; // day vote window
 
 export function create(ctx) {
-  return new Mafia(ctx);
+  const session = new Mafia(ctx);
+  // Migration support (see session-snapshot.js): every game gets the
+  // same generic state serializer; timers are re-armed by resume().
+  session.snapshot = () => snapshotSession(session);
+  if (ctx.restore) restoreSession(session, ctx.restore.state);
+  return session;
 }
 
 class Mafia {
@@ -450,6 +456,17 @@ class Mafia {
   // Per-player view. Role secrets (teammates, saves, investigations) are
   // included only in the owner's view; the Mafia list is sent to no one until
   // the round is over. Spectators (mid-game joiners) see the public state.
+  // Re-arm the phase timer a migration froze (night, discussion, vote).
+  resume() {
+    if (this.phase === 'night' && this.nightTimer.deadline > Date.now()) {
+      this.nightTimer.rearm(() => this.phase === 'night', () => this.resolveNight());
+    } else if (this.phase === 'day' && this.discussTimer.deadline > Date.now()) {
+      this.discussTimer.rearm(() => this.phase === 'day', () => this.startVote());
+    } else if (this.phase === 'vote' && this.voteTimer.deadline > Date.now()) {
+      this.voteTimer.rearm(() => this.phase === 'vote', () => this.resolveVote());
+    }
+  }
+
   view(id) {
     const base = {
       game: meta.id,

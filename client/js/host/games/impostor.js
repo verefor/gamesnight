@@ -15,6 +15,7 @@
 // so nobody can tell who holds the odd word. The impostor's identity and both
 // words are revealed only on the results screen.
 import { clampInt, shuffle, sanitizeSecretWord, GameTimer, ReadyGate } from './shared.js';
+import { snapshotSession, restoreSession } from '../session-snapshot.js';
 
 export const meta = {
   id: 'impostor',
@@ -413,7 +414,12 @@ export function drawPair(rng, difficulty) {
 }
 
 export function create(ctx) {
-  return new Impostor(ctx);
+  const session = new Impostor(ctx);
+  // Migration support (see session-snapshot.js): every game gets the
+  // same generic state serializer; timers are re-armed by resume().
+  session.snapshot = () => snapshotSession(session);
+  if (ctx.restore) restoreSession(session, ctx.restore.state);
+  return session;
 }
 
 class Impostor {
@@ -817,6 +823,36 @@ class Impostor {
   // is sent only when `impostorKnows` is on (otherwise the impostor's view is
   // shaped exactly like a crew view). The impostor's identity is sent to no
   // one until the round is over. Spectators (mid-round joiners) get no word.
+  // Re-arm the timers a migration froze (clue window, round clock, guess).
+  resume() {
+    if (this.phase === 'clues' && this.clueTimer.deadline > Date.now()) {
+      this.clueTimer.rearm(() => this.phase === 'clues', () => {
+        this.allCluesIn();
+        this.ctx.sendViews();
+      });
+    } else if (this.phase === 'turns' && this.clueTimer.deadline > Date.now()) {
+      const id = this.clueTurn;
+      this.clueTimer.rearm(() => this.phase === 'turns' && this.clueTurn === id, () => {
+        this.missed.add(id);
+        this.addLog(`${this.name(id)} ran out of time — no clue.`);
+        this.advanceTurn();
+        this.ctx.sendViews();
+      });
+    }
+    if (['clues', 'turns', 'play', 'vote'].includes(this.phase) && this.roundTimer.deadline > Date.now()) {
+      this.roundTimer.rearm(
+        () => ['clues', 'turns', 'play', 'vote'].includes(this.phase),
+        () => this.finish({ impostorWon: true, impostorCaught: false, reason: 'time' }),
+      );
+    }
+    if (this.phase === 'guess' && this.guessTimer.deadline > Date.now()) {
+      this.guessTimer.rearm(() => this.phase === 'guess', () => {
+        this.addLog('The impostor ran out of time.');
+        this.finish({ impostorWon: false, impostorCaught: true, reason: 'caught-wrong' });
+      });
+    }
+  }
+
   view(id) {
     const base = {
       game: meta.id,

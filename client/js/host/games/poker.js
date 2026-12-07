@@ -19,6 +19,7 @@
 // Tests can inject a fixed deck via `create(ctx)` with `ctx.deck` (card codes,
 // dealt as-is: hole cards first, then the community cards) and `ctx.rng`.
 
+import { snapshotSession, restoreSession } from '../session-snapshot.js';
 import {
   clampInt, buildDeck, shuffle, GameTimer, ReadyGate, computeStandings, intermissionMs,
 } from './shared.js';
@@ -157,7 +158,12 @@ export function describeHand(ev) {
 // ---------- session ----------
 
 export function create(ctx) {
-  return new Poker(ctx);
+  const session = new Poker(ctx);
+  // Migration support (see session-snapshot.js): every game gets the
+  // same generic state serializer; timers are re-armed by resume().
+  session.snapshot = () => snapshotSession(session);
+  if (ctx.restore) restoreSession(session, ctx.restore.state);
+  return session;
 }
 
 const STREETS = ['preflop', 'flop', 'turn', 'river'];
@@ -646,6 +652,18 @@ class Poker {
 
   // Per-player view. Hole cards are private: only the recipient's own cards
   // (and showdown reveals) are sent unmasked — everyone else sees [null, null].
+  // Re-arm the betting clock / hand intermission a migration froze.
+  resume() {
+    if (!(this.timer.deadline > Date.now())) return;
+    if (this.phase === 'betting') {
+      const street = this.street;
+      const actor = this.actor;
+      this.timer.rearm(() => this.phase === 'betting' && this.street === street && this.actor === actor, () => this.turnExpired());
+    } else if (this.phase === 'handEnd') {
+      this.timer.rearm(() => this.phase === 'handEnd', () => this.afterHand());
+    }
+  }
+
   view(id) {
     const base = {
       game: meta.id,

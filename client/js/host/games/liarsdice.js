@@ -27,6 +27,7 @@
 // `ctx.revealMs`.
 
 import { clampInt, GameTimer, ReadyGate, computeStandings } from './shared.js';
+import { snapshotSession, restoreSession } from '../session-snapshot.js';
 
 export const meta = {
   id: 'liarsdice',
@@ -65,7 +66,12 @@ export function canRaise(qty, face, prev) {
 }
 
 export function create(ctx) {
-  return new LiarsDice(ctx);
+  const session = new LiarsDice(ctx);
+  // Migration support (see session-snapshot.js): every game gets the
+  // same generic state serializer; timers are re-armed by resume().
+  session.snapshot = () => snapshotSession(session);
+  if (ctx.restore) restoreSession(session, ctx.restore.state);
+  return session;
 }
 
 class LiarsDice {
@@ -380,6 +386,17 @@ class LiarsDice {
   // Per-player view. Dice are private: only the recipient's own dice are
   // sent — everyone else appears as a die count. At a challenge reveal every
   // live die is public (that's the point).
+  // Re-arm the timers a migration froze (turn decision, reveal pause).
+  resume() {
+    if (this.phase === 'play' && this.timer.deadline > Date.now()) {
+      const id = this.turn;
+      this.timer.rearm(() => this.phase === 'play' && this.turn === id, () => this.turnExpired());
+    }
+    if (this.phase === 'reveal' && this.revealTimer.deadline > Date.now()) {
+      this.revealTimer.rearm(() => this.phase === 'reveal', () => this.afterReveal());
+    }
+  }
+
   view(id) {
     const base = {
       game: meta.id,

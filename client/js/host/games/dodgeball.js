@@ -19,6 +19,7 @@
 // a tampered client can never reach across the line. The tick interval is
 // skipped when `ctx.noTimer` is set (tests drive `tick()` manually).
 import { ReadyGate } from './shared.js';
+import { snapshotSession, restoreSession } from '../session-snapshot.js';
 
 export const meta = {
   id: 'dodgeball',
@@ -74,7 +75,12 @@ export function clampSettings(patch, prev = DEFAULT_SETTINGS) {
 }
 
 export function create(ctx) {
-  return new Dodgeball(ctx, typeof ctx.rng === 'function' ? ctx.rng : Math.random);
+  const session = new Dodgeball(ctx, typeof ctx.rng === 'function' ? ctx.rng : Math.random);
+  // Migration support (see session-snapshot.js): every game gets the
+  // same generic state serializer; timers are re-armed by resume().
+  session.snapshot = () => snapshotSession(session);
+  if (ctx.restore) restoreSession(session, ctx.restore.state);
+  return session;
 }
 
 class Dodgeball {
@@ -437,6 +443,12 @@ class Dodgeball {
   }
 
   // ---------- per-player view ----------
+
+  // Re-arm the tick loop a migration froze (the raw interval handle never
+  // survives the host change).
+  resume() {
+    if (this.phase !== 'over') this.arm();
+  }
 
   view(id) {
     const carriedBy = new Map();

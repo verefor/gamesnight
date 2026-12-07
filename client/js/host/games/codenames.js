@@ -25,6 +25,7 @@
 // (client/data/codenames-words.txt, loaded by data.js — CC BY-SA 4.0, see
 // README), including multi-word entries and proper nouns.
 import { clampInt, shuffle, GameTimer, ReadyGate } from './shared.js';
+import { snapshotSession, restoreSession } from '../session-snapshot.js';
 import { codenamesWordList } from '../data.js';
 
 export const meta = {
@@ -51,7 +52,12 @@ export function clampSettings(patch, prev = DEFAULT_SETTINGS) {
 }
 
 export function create(ctx) {
-  return new Codenames(ctx);
+  const session = new Codenames(ctx);
+  // Migration support (see session-snapshot.js): every game gets the
+  // same generic state serializer; timers are re-armed by resume().
+  session.snapshot = () => snapshotSession(session);
+  if (ctx.restore) restoreSession(session, ctx.restore.state);
+  return session;
 }
 
 const OTHER = { red: 'blue', blue: 'red' };
@@ -473,6 +479,21 @@ class Codenames {
   // spymasters while the round runs; guessers get the bare words. Everything
   // else — teams, spymaster identities, the clue, revealed cards, history —
   // is public. Spectators see the guesser's board.
+  // Re-arm whichever phase timer a migration froze.
+  resume() {
+    if (this.phase === 'clue' && this.clueTimer.deadline > Date.now()) {
+      this.clueTimer.rearm(() => this.phase === 'clue', () => {
+        this.addLog(`${this.name(this.spymaster.get(this.activeTeam))} ran out of time — the turn passes.`);
+        this.endTurn('timeout');
+      });
+    } else if (this.phase === 'guess' && this.guessTimer.deadline > Date.now()) {
+      this.guessTimer.rearm(() => this.phase === 'guess', () => {
+        this.addLog(`${this.activeTeam === 'red' ? '🔴 Red' : '🔵 Blue'} ran out of time — the turn passes.`);
+        this.endTurn('timeout');
+      });
+    }
+  }
+
   view(id) {
     const base = {
       game: meta.id,

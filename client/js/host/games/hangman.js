@@ -8,6 +8,7 @@
 // in a player's view ONLY for the round's master while the round runs, and for
 // everyone once the round is over (reveal via lastRound). Never broadcast.
 import { sanitizeSecretWord, computeStandings } from './shared.js';
+import { snapshotSession, restoreSession } from '../session-snapshot.js';
 
 export const meta = {
   id: 'hangman',
@@ -29,7 +30,12 @@ const MAX_MISSES = 6;
 //   playerJoined/playerLeft mutate state and the manager re-sends views after,
 //   unless the session ended itself (end/abort) mid-call.
 export function create(ctx) {
-  return new Hangman(ctx);
+  const session = new Hangman(ctx);
+  // Migration support (see session-snapshot.js): every game gets the
+  // same generic state serializer; timers are re-armed by resume().
+  session.snapshot = () => snapshotSession(session);
+  if (ctx.restore) restoreSession(session, ctx.restore.state);
+  return session;
 }
 
 function maskWord(word, guessed) {

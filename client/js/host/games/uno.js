@@ -22,6 +22,7 @@
 // catch window can be shortened with `ctx.unoWindowMs`.
 
 import { clampInt, shuffle, GameTimer, ReadyGate } from './shared.js';
+import { snapshotSession, restoreSession } from '../session-snapshot.js';
 
 export const meta = {
   id: 'uno',
@@ -99,7 +100,12 @@ const HAND_SIZE = 7;
 const UNO_WINDOW_MS = 8000; // how long others have to catch a missing UNO call
 
 export function create(ctx) {
-  return new Uno(ctx);
+  const session = new Uno(ctx);
+  // Migration support (see session-snapshot.js): every game gets the
+  // same generic state serializer; timers are re-armed by resume().
+  session.snapshot = () => snapshotSession(session);
+  if (ctx.restore) restoreSession(session, ctx.restore.state);
+  return session;
 }
 
 class Uno {
@@ -632,6 +638,18 @@ class Uno {
   // Per-player view. Hands are private: only the recipient's own cards are
   // sent — everyone else appears as a card count. The drawn card is only in
   // the drawing player's view. The UNO window is public (that's the point).
+  // Re-arm the timers a migration froze (turn decision, uno! window).
+  resume() {
+    if (this.phase === 'play' && this.timer.deadline > Date.now()) {
+      const id = this.turn;
+      this.timer.rearm(() => this.phase === 'play' && this.turn === id, () => this.turnExpired());
+    }
+    if (this.phase === 'play' && this.unoTimer.deadline > Date.now() && this.uno) {
+      const id = this.uno.id;
+      this.unoTimer.rearm(() => this.phase === 'play' && this.uno?.id === id, () => this.unoExpired(id));
+    }
+  }
+
   view(id) {
     const base = {
       game: meta.id,

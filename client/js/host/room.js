@@ -9,7 +9,7 @@ import { PALETTE, PLAYER_PALETTE, isLegalPlayerColor } from '../palette.js';
 export { PALETTE, PLAYER_PALETTE, isLegalPlayerColor }; // re-exported: host.js and tests import them from here
 
 export class Room {
-  constructor({ maxPlayers = 12, chatHistoryLimit = 50, imageBudget = 2_000_000 } = {}) {
+  constructor({ maxPlayers = 12, chatHistoryLimit = 50, imageBudget = 2_000_000, onDeparted = null } = {}) {
     this.maxPlayers = maxPlayers;
     this.chatHistoryLimit = chatHistoryLimit;
     // Total chars of embedded base64 image payloads kept in chat history.
@@ -21,8 +21,10 @@ export class Room {
     // returning client is reattached to the SAME player (id + color + wins) so
     // votes and scores stay attributed to one person — wins included, so a
     // leave+rejoin keeps the player's tally. Cleared per entry on rejoin;
-    // capped so long sessions don't grow unbounded.
-    this.departed = new Map(); // clientId -> { id, name, color, wins }
+    // capped so long sessions don't grow unbounded. Mirrored to the relay
+    // through `onDeparted` so the map survives a host hand-off.
+    this.departed = new Map(); // clientId -> { id, name, color, wins, ts }
+    this.onDeparted = onDeparted; // (clientId, entry | null) — null = cleared
     this.chat = [];           // last N chat entries: { id, name, text, ts }
     this.nextId = 1;
     this.colorCursor = 0;
@@ -45,6 +47,7 @@ export class Room {
     const prior = clientId && !this.claimsClientId(clientId) ? this.departed.get(clientId) : null;
     if (prior) {
       this.departed.delete(clientId);
+      this.onDeparted?.(clientId, null); // identity is live again — tombstone cleared
       const used = new Set([...this.players.values()].map((p) => p.color));
       // Keep the old color unless someone took it in the meantime.
       const color = used.has(prior.color)
@@ -86,9 +89,13 @@ export class Room {
   // count survive the round trip. Capped so long sessions stay bounded.
   parkIdentity(clientId, { id, name, color, wins }) {
     if (!clientId) return;
-    this.departed.set(clientId, { id, name, color, wins: wins ?? 0 });
+    const entry = { id, name, color, wins: wins ?? 0, ts: Date.now() };
+    this.departed.set(clientId, entry);
+    this.onDeparted?.(clientId, entry);
     if (this.departed.size > 50) {
-      this.departed.delete(this.departed.keys().next().value);
+      const oldest = this.departed.keys().next().value;
+      this.departed.delete(oldest);
+      this.onDeparted?.(oldest, null);
     }
   }
 

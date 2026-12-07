@@ -9,6 +9,8 @@
 // via the unanimous vote-quit button in the top bar. Mid-round joiners get the
 // full canvas in their first view and can draw right away; departed players'
 // art stays on the canvas.
+import { snapshotSession, restoreSession } from '../session-snapshot.js';
+
 export const meta = {
   id: 'freedraw',
   name: 'Free Draw',
@@ -26,7 +28,12 @@ const STROKE_ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const COLOR_RE = /^#[0-9a-f]{6}$/;
 
 export function create(ctx) {
-  return new FreeDraw(ctx);
+  const session = new FreeDraw(ctx);
+  // Migration support (see session-snapshot.js): every game gets the
+  // same generic state serializer; timers are re-armed by resume().
+  session.snapshot = () => snapshotSession(session);
+  if (ctx.restore) restoreSession(session, ctx.restore.state);
+  return session;
 }
 
 class FreeDraw {

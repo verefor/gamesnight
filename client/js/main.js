@@ -369,6 +369,7 @@ window.addEventListener('beforeunload', (e) => {
 // host drops the player instantly instead of after the presence grace window.
 window.addEventListener('pagehide', () => {
   if (net.mode === 'join' && !net.stopped) net.goodbye();
+  if (net.mode === 'host' && !net.stopped) net.checkpointHost();
 });
 
 // Restored from the back/forward cache: the old relay session died with the

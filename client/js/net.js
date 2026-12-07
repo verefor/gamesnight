@@ -46,7 +46,7 @@ import { FIREBASE_CONFIG } from './config.js';
 // Diagnostics — browser console only (keeps node:test TAP output clean).
 // Bump when transport internals change: a stale cached module shows the old
 // number in the console.
-const TRANSPORT_VERSION = 13; // RTDB relay: re-armed presence, sync-safe connect wait, unload-proof goodbye
+const TRANSPORT_VERSION = 14; // RTDB relay: re-armed presence, unload-proof bye, session/tombstone persistence
 const logInfo = (...args) => { if (globalThis.window) console.info('[gamesnight]', ...args); };
 
 const READY_TIMEOUT_MS = 6000;      // relay subscription must confirm within 6 s (+4 s grace)
@@ -97,6 +97,31 @@ export class Net {
     this.relayLastCursor = 0; // relay quota: cursor stream throttled to 10 Hz
     this.epoch = 0;           // bumped on teardown: aborts in-flight keepPresence_ work
     this.dbFactory_ = null;   // test hook: in-memory relay instead of Firebase
+    // Relay persistence surface for the host core (tombstones, session
+    // checkpoints) and for hand-off reads. Paths are relative to
+    // rooms/<code>/; every call re-reads the current session so a relay
+    // rebuild (rejoin) keeps working with the same closures.
+    this.store = {
+      get: async (path) => {
+        const mod = this.mod;
+        const db = this.db;
+        if (!mod || !db || !this.code) return null;
+        const snap = await mod.get(mod.ref(db, `rooms/${this.code}/${path}`));
+        return snap ? snap.val() : null;
+      },
+      set: (path, value) => {
+        const mod = this.mod;
+        const db = this.db;
+        if (!mod || !db || !this.code) return;
+        try { mod.set(mod.ref(db, `rooms/${this.code}/${path}`), value).catch?.(() => {}); } catch {}
+      },
+      remove: (path) => {
+        const mod = this.mod;
+        const db = this.db;
+        if (!mod || !db || !this.code) return;
+        try { mod.remove(mod.ref(db, `rooms/${this.code}/${path}`)).catch?.(() => {}); } catch {}
+      },
+    };
   }
 
   // ---------- public API ----------
@@ -171,6 +196,21 @@ export class Net {
   resync() {
     if (this.stopped || this.mode !== 'join' || !this.hostPeerId) return;
     this.scheduleRejoin_('Connection restored — resyncing…');
+  }
+
+  // HOST pagehide: flush the migration checkpoint for a running game. The
+  // debounced SDK write usually holds a copy ≤1.5 s old; this adds the
+  // final, current one through the unload-proof REST channel (PUT).
+  checkpointHost() {
+    if (this.mode !== 'host' || this.stopped || !this.core) return;
+    try { this.core.checkpointNow(); } catch {}
+    try {
+      const snap = this.core.games?.sessionSnapshot?.();
+      if (!snap) return;
+      const body = JSON.stringify(snap);
+      if (body.length > 60_000) return; // over the keepalive cap — the SDK checkpoint covers us
+      fetch(`${FIREBASE_CONFIG.databaseURL}/rooms/${this.code}/session.json`, { method: 'PUT', body, keepalive: true }).catch?.(() => {});
+    } catch {}
   }
 
   // ---------- setup ----------
@@ -466,6 +506,7 @@ export class Net {
       name,
       clientId,
       adopt,
+      store: this.store,
       sendTo: (peerId, obj) => this.relaySend({ to: peerId, msg: obj }),
       onMessage: (obj) => {
         if (!this.core) {
@@ -579,7 +620,15 @@ export class Net {
     this.relaySend({ msg: { t: 'adopted' } });
     this.mode = 'host';
     try {
-      await this.startCore_({ name: this.name, clientId: this.clientId, adopt: { ...snap, oldHostPeerId } });
+      // The relay carries what the old host's memory would have lost:
+      // identity tombstones and, when a game was running, its migration
+      // checkpoint. Both are best-effort reads — absent nodes degrade to
+      // exactly the pre-persistence behavior.
+      const [departed, session] = await Promise.all([
+        this.store.get('departed').catch(() => ({})),
+        this.store.get('session').catch(() => null),
+      ]);
+      await this.startCore_({ name: this.name, clientId: this.clientId, adopt: { ...snap, oldHostPeerId, departed: departed ?? {}, session } });
     } catch (err) {
       this.fail_('Could not take over the room: ' + (err?.message || 'unknown error'));
     }

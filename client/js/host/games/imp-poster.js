@@ -13,6 +13,7 @@
 // Strokes are enforced to the drawer's own player color (and brush-only), so
 // the picture's color attribution can't be faked.
 import { drawWordList } from '../data.js';
+import { snapshotSession, restoreSession } from '../session-snapshot.js';
 import { clampInt, shuffle, sanitizeSecretWord, GameTimer, ReadyGate } from './shared.js';
 
 export const meta = {
@@ -50,7 +51,12 @@ const COLOR_RE = /^#[0-9a-f]{6}$/i;
 const normalize = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
 
 export function create(ctx) {
-  return new ImpPoster(ctx);
+  const session = new ImpPoster(ctx);
+  // Migration support (see session-snapshot.js): every game gets the
+  // same generic state serializer; timers are re-armed by resume().
+  session.snapshot = () => snapshotSession(session);
+  if (ctx.restore) restoreSession(session, ctx.restore.state);
+  return session;
 }
 
 class ImpPoster {
@@ -452,6 +458,29 @@ class ImpPoster {
   // A player is sent ONLY their own role. Crew members get the word; the
   // impostor gets none (they know only that they are the impostor). The
   // impostor's identity is sent to no one until the round is over.
+  // Re-arm the timers a migration froze (line timer, vote, final guess).
+  resume() {
+    if (this.phase === 'drawing' && this.lineTimer.deadline > Date.now()) {
+      const id = this.turn;
+      this.lineTimer.rearm(() => this.phase === 'drawing' && this.turn === id, () => {
+        this.advanceTurn();
+        this.ctx.sendViews();
+      });
+    }
+    if (this.phase === 'vote' && this.voteTimer.deadline > Date.now()) {
+      this.voteTimer.rearm(() => this.phase === 'vote', () => {
+        this.resolveVote();
+        this.ctx.sendViews();
+      });
+    }
+    if (this.phase === 'guess' && this.guessTimer.deadline > Date.now()) {
+      this.guessTimer.rearm(() => this.phase === 'guess', () => {
+        this.finish({ impostorWon: false, impostorCaught: true, reason: 'caught-wrong' });
+        this.ctx.sendViews();
+      });
+    }
+  }
+
   view(id) {
     const base = {
       game: meta.id,

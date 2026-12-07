@@ -14,6 +14,7 @@
 // them in chat like the board game intends. Answers can be re-submitted until
 // the timer ends the round — later submissions replace earlier ones.
 import { dictionarySet } from '../data.js';
+import { snapshotSession, restoreSession } from '../session-snapshot.js';
 import { clampInt, shuffle, GameTimer, ReadyGate, computeStandings } from './shared.js';
 
 export const meta = {
@@ -107,7 +108,12 @@ export function answerWordsInDictionary(answer) {
 }
 
 export function create(ctx) {
-  return new Scattergories(ctx, typeof ctx.rng === 'function' ? ctx.rng : Math.random);
+  const session = new Scattergories(ctx, typeof ctx.rng === 'function' ? ctx.rng : Math.random);
+  // Migration support (see session-snapshot.js): every game gets the
+  // same generic state serializer; timers are re-armed by resume().
+  session.snapshot = () => snapshotSession(session);
+  if (ctx.restore) restoreSession(session, ctx.restore.state);
+  return session;
 }
 
 class Scattergories {
@@ -492,6 +498,13 @@ class Scattergories {
   }
 
   // ---------- per-player view ----------
+
+  // Re-arm the answer clock a migration froze.
+  resume() {
+    if (this.phase === 'play' && this.timer.deadline > Date.now()) {
+      this.timer.rearm(() => this.phase === 'play', () => this.endRound());
+    }
+  }
 
   view(id) {
     const base = {

@@ -184,6 +184,10 @@ export class FakeClient {
     this.store.fireValue(ref.path);
   }
 
+  async get(ref) {
+    return { val: () => deepClone(this.store.get(ref.path)) };
+  }
+
   #queue(op, ref, val) {
     this.queue.push({ op, path: ref.path, val });
     return { key: null };

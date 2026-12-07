@@ -9,6 +9,7 @@
 // also exist in the built-in dictionary (Oxford 3000, data/dictionary.txt);
 // misses get a warn message and are not scored.
 import { dictionarySet } from '../data.js';
+import { snapshotSession, restoreSession } from '../session-snapshot.js';
 import { shuffle, GameTimer } from './shared.js';
 
 export const meta = {
@@ -56,7 +57,12 @@ export function isValidWord(word) {
 }
 
 export function create(ctx) {
-  return new Boggle(ctx, typeof ctx.rng === 'function' ? ctx.rng : Math.random);
+  const session = new Boggle(ctx, typeof ctx.rng === 'function' ? ctx.rng : Math.random);
+  // Migration support (see session-snapshot.js): every game gets the
+  // same generic state serializer; timers are re-armed by resume().
+  session.snapshot = () => snapshotSession(session);
+  if (ctx.restore) restoreSession(session, ctx.restore.state);
+  return session;
 }
 
 function adjacent(a, b) {
@@ -177,6 +183,13 @@ class Boggle {
 
   // Per-player view: the shared grid plus the receiver's own word list; other
   // players appear only as word counts until the reveal.
+  // Re-arm the round clock a migration froze.
+  resume() {
+    if (this.phase === 'play' && this.timer.deadline > Date.now()) {
+      this.timer.rearm(() => this.phase === 'play', () => this.finish());
+    }
+  }
+
   view(id) {
     const mine = this.found.get(id);
     const base = {

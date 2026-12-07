@@ -32,6 +32,7 @@
 // exclusive. Letter Jam is licensed by Czech Games Edition; this adaptation
 // credits the original.
 import { dictionarySet, drawWordList } from '../data.js';
+import { snapshotSession, restoreSession } from '../session-snapshot.js';
 import { clampInt, shuffle, ReadyGate } from './shared.js';
 
 export const meta = {
@@ -64,7 +65,12 @@ export function clampSettings(patch, prev = DEFAULT_SETTINGS) {
 }
 
 export function create(ctx) {
-  return new LetterJam(ctx);
+  const session = new LetterJam(ctx);
+  // Migration support (see session-snapshot.js): every game gets the
+  // same generic state serializer; timers are re-armed by resume().
+  session.snapshot = () => snapshotSession(session);
+  if (ctx.restore) restoreSession(session, ctx.restore.state);
+  return session;
 }
 
 // ---------- the letter deck ----------

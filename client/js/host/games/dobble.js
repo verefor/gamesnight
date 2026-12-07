@@ -25,6 +25,7 @@
 // is cancelled and re-dealt (a potato round lost to a leaver records nothing).
 
 import { clampInt, shuffle, ReadyGate } from './shared.js';
+import { snapshotSession, restoreSession } from '../session-snapshot.js';
 
 export const meta = {
   id: 'dobble',
@@ -98,7 +99,12 @@ const LOCK_MS = 1000; // wrong-claim lockout
 const DECK_SIZE = 57;
 
 export function create(ctx) {
-  return new Dobble(ctx, typeof ctx.rng === 'function' ? ctx.rng : Math.random);
+  const session = new Dobble(ctx, typeof ctx.rng === 'function' ? ctx.rng : Math.random);
+  // Migration support (see session-snapshot.js): every game gets the
+  // same generic state serializer; timers are re-armed by resume().
+  session.snapshot = () => snapshotSession(session);
+  if (ctx.restore) restoreSession(session, ctx.restore.state);
+  return session;
 }
 
 class Dobble {

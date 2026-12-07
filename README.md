@@ -59,9 +59,21 @@ Open two tabs on http://localhost:8080 — host in one, join with the code in th
 
 **Failure modes**
 
-- Host tab closes → the lowest-id live player automatically takes over as host in the same room (same code): roster, chat history, lobby votes and results-screen votes survive; a round that was running is cancelled back to the lobby (game sessions can't migrate — private state lives only in the host's memory).
+- Host tab closes → the lowest-id live player automatically takes over as host in the same room (same code): roster, chat history, lobby votes, results-screen votes and identity tombstones survive. A round that was running **migrates too**: the outgoing host checkpoints its live session to the relay (debounced during play, flushed on pagehide) and the successor restores it — same game, same state, timers re-armed. Games whose state cannot be serialized, or whose host's departure legitimately ends them (e.g. the hangman word master leaving a two-player round), fall back to the old behavior and cancel back to the lobby.
 - Joiner tab reload / network blip → auto-reconnect with backoff; the host keeps their seat, color and votes (keyed by the tab's client id, which survives reloads).
 - A peer that stops answering pings for 15 s is dropped by the host.
+
+**Relay persistence** (paths under `rooms/<code>/…`)
+
+- `peers/<clientId>` — presence, armed with `onDisconnect().remove()`, re-armed on every reconnect.
+- `inbox/<clientId>/…` — per-peer message envelopes, deleted on consumption; a dropped peer's inbox is cleaned up by the host so ping/probe litter doesn't accumulate.
+- `departed/<clientId>` — identity tombstones `{ id, name, color, wins, ts }`, written on departure, cleared on reattach. Survives host hand-offs, so a player who left before a hand-off still rejoins as themselves.
+- `session` — the live round's migration checkpoint `{ v, ts, game, state, quitVotes, hostGone }`; removed when the round ends.
+
+**Hardening**
+
+- `database.rules.json` ships shape validation + payload caps for every persistence path (applicable with no auth — paste into the Firebase console under Realtime Database → Rules).
+- Per-player isolation (private game state readable only by its owner, host-only session reads) needs Firebase **anonymous auth**: vendor `firebase-auth` alongside the app + database bundles, call `signInAnonymously()` in `net.js`'s `db_()`, and key rules on `auth.uid`. The client code has no auth dependency today by design — the upgrade is additive.
 
 ## Games
 

@@ -14,6 +14,7 @@
 
 import { Room, isLegalPlayerColor } from './room.js';
 import { GameManager } from './manager.js';
+import { GAMES } from './games/registry.js';
 import {
   sanitizeName,
   sanitizeChat,
@@ -38,20 +39,32 @@ const MAX_MISSED_PINGS = 3;
 // games — sometimes aborting the round — for a two-second network hiccup.
 export const PRESENCE_GRACE_MS = 8000;
 
-export async function startHost({ name, clientId, sendTo, onMessage, pingPeer, maxPlayers = 12, joinAsPlayer = true, adopt = null, presenceGraceMs = PRESENCE_GRACE_MS }) {
+export async function startHost({ name, clientId, sendTo, onMessage, pingPeer, maxPlayers = 12, joinAsPlayer = true, adopt = null, presenceGraceMs = PRESENCE_GRACE_MS, store = null }) {
   await loadAll(); // dictionary + word packs must exist before games run
-  return new HostCore({ name, clientId, sendTo, onMessage, pingPeer, maxPlayers, joinAsPlayer, adopt, presenceGraceMs });
+  return new HostCore({ name, clientId, sendTo, onMessage, pingPeer, maxPlayers, joinAsPlayer, adopt, presenceGraceMs, store });
 }
 
 class HostCore {
-  constructor({ name, clientId, sendTo, onMessage, pingPeer, maxPlayers = 12, joinAsPlayer = true, adopt = null, presenceGraceMs = PRESENCE_GRACE_MS }) {
+  constructor({ name, clientId, sendTo, onMessage, pingPeer, maxPlayers = 12, joinAsPlayer = true, adopt = null, presenceGraceMs = PRESENCE_GRACE_MS, store = null }) {
     this.sendTo = sendTo;
     this.pingPeer = pingPeer;
     this.onMessage = onMessage; // local loopback: the host player's "socket"
     this.presenceGraceMs = presenceGraceMs;
     this.pendingDrop = new Map(); // peerId -> grace timer (see peerLeft)
-    this.room = new Room({ maxPlayers });
+    // Relay persistence (wired up by net.js): tombstone mirror, session
+    // checkpoints, ghost-inbox cleanup. Paths are relative to rooms/<code>/.
+    this.store = store;
+    this.room = new Room({
+      maxPlayers,
+      onDeparted: (clientId, entry) => {
+        if (!this.store) return;
+        if (entry) this.store.set(`departed/${clientId}`, entry);
+        else this.store.remove(`departed/${clientId}`);
+      },
+    });
     this.games = new GameManager({ room: this.room });
+    this.games.onCheckpoint = (snap) => this.store?.set('session', snap);
+    this.games.onSessionEnd = () => this.store?.remove('session');
     this.byPeer = new Map(); // trystero peerId -> player
 
     if (adopt) {
@@ -76,6 +89,7 @@ class HostCore {
       });
       this.games.onPlayerJoined(this.self); // hands the host the lobby (or a running game)
     }
+    this.games.hostPlayerId = this.self?.id ?? null;
   }
 
   // Host hand-off: rebuild the room from a joiner's shadow snapshot (see
@@ -91,7 +105,12 @@ class HostCore {
         // auto-joins with the same client id, and the parked entry makes that
         // hello reattach to the same player (id, color, win count) instead of
         // minting a stranger with a fresh id and a zeroed score.
-        if (adopt.oldHostPeerId) this.room.parkIdentity(adopt.oldHostPeerId, p);
+        if (adopt.oldHostPeerId) {
+          this.room.parkIdentity(adopt.oldHostPeerId, p);
+          // Probe hellos from the election may have recreated their inbox —
+          // nobody will ever consume those.
+          this.store?.remove(`inbox/${adopt.oldHostPeerId}`);
+        }
         continue; // the departed host is gone
       }
       const isSelf = p.id === adopt.selfId;
@@ -112,10 +131,25 @@ class HostCore {
     }
     this.room.nextId = maxId + 1;
     this.self = this.room.players.get(adopt.selfId);
+    this.games.hostPlayerId = this.self?.id ?? null;
     this.room.chat = adopt.chat.slice(-this.room.chatHistoryLimit);
 
     // Replay the phase the room was in (votes included; a live game degrades
     // to the lobby).
+    // Identity tombstones from the relay outlive the old host's memory —
+    // players who left BEFORE the hand-off reattach with their id, color and
+    // wins. Newest first, capped, and skipped for ids a live player claims.
+    if (adopt.departed && typeof adopt.departed === 'object') {
+      const tombstones = Object.entries(adopt.departed)
+        .filter(([cid, e]) => cid && e && typeof e === 'object' && typeof e.id === 'string' && typeof e.name === 'string')
+        .map(([cid, e]) => [cid, { id: String(e.id), name: String(e.name), color: e.color, wins: e.wins ?? 0, ts: e.ts ?? 0 }])
+        .sort((a, b) => b[1].ts - a[1].ts)
+        .slice(0, 50);
+      for (const [cid, e] of tombstones) {
+        if (!this.room.claimsClientId(cid)) this.room.departed.set(cid, e);
+      }
+    }
+
     if (adopt.phase === 'ended') {
       this.games.phase = 'ended';
       this.games.lastGameId = adopt.lastGameId;
@@ -138,14 +172,33 @@ class HostCore {
     this.room.broadcast({ t: 'leave', id: adopt.oldHostId, hostId: this.self.id });
     this.room.broadcast({ t: 'system', text: `${adopt.oldHostName} left` });
     this.room.broadcast({ t: 'system', text: `${this.self.name} is now the host` });
-    if (adopt.hadGame) {
+
+    let restored = false;
+    if (adopt.session && adopt.session.v === 1 && GAMES.has(adopt.session.game)) {
+      // Mid-game hand-off with a restorable snapshot: the round continues
+      // under the new host instead of degrading to the lobby.
+      this.games.start(adopt.session.game, adopt.session);
+      // The rebuilt roster excludes the departed host — the session must
+      // learn they are gone (turn orders, parked votes, abort checks) —
+      // unless the departure flush already folded that into the snapshot.
+      if (!adopt.session.hostGone) {
+        this.games.onPlayerLeft({ id: adopt.oldHostId, clientId: adopt.oldHostPeerId });
+      }
+      this.games.sendViews();
+      restored = true;
+    } else if (adopt.hadGame) {
       this.room.broadcast({ t: 'system', text: 'The host left mid-game — the round was cancelled.' });
       this.room.broadcast({ t: 'gameOver', aborted: true });
     }
-    if (this.games.phase === 'ended') this.games.broadcastEnded();
+    if (restored) {
+      // gameStart, per-player views and quit votes already went out via the
+      // restore path; a lobby broadcast would clobber the running game.
+    } else if (this.games.phase === 'ended') this.games.broadcastEnded();
     else this.games.broadcastLobby();
-    this.games.maybeStart(); // everyone may already have voted
-    this.games.broadcastQuitVotes();
+    if (!restored) {
+      this.games.maybeStart(); // everyone may already have voted
+      this.games.broadcastQuitVotes();
+    }
   }
 
   // ---------- peer lifecycle (wired up by net.js) ----------
@@ -376,9 +429,20 @@ class HostCore {
   drop_(player) {
     const had = this.room.remove(player.id);
     if (!had) return;
+    // Ghost-inbox cleanup: the departed peer can never consume again, and
+    // anything pushed there (ping sweeps, probe hellos) would otherwise sit
+    // in the relay until the room tree dies.
+    if (player.peerId) this.store?.remove(`inbox/${player.peerId}`);
     this.room.broadcast({ t: 'leave', id: player.id });
     this.room.broadcast({ t: 'system', text: `${player.name} left` });
     this.games.onPlayerLeft(player);
+  }
+
+  // Departure flush (the pagehide path — net.js follows up with an
+  // unload-proof REST write): the host leaves the SESSION first, so the
+  // adopter receives post-departure state.
+  checkpointNow() {
+    this.games.checkpointNow(true);
   }
 }
 

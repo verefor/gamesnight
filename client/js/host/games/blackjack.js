@@ -15,6 +15,7 @@
 // Tests can inject a fixed shoe via `create(ctx)` with `ctx.shoe` (array of
 // card codes, dealt as-is) and `ctx.rng` (shuffle source) — the manager never
 // sets either, so live games are fully random.
+import { snapshotSession, restoreSession } from '../session-snapshot.js';
 import {
   clampInt, buildDeck, shuffle, GameTimer, ReadyGate, computeStandings, intermissionMs,
 } from './shared.js';
@@ -89,7 +90,12 @@ export function handValue(codes) {
 }
 
 export function create(ctx) {
-  return new Blackjack(ctx);
+  const session = new Blackjack(ctx);
+  // Migration support (see session-snapshot.js): every game gets the
+  // same generic state serializer; timers are re-armed by resume().
+  session.snapshot = () => snapshotSession(session);
+  if (ctx.restore) restoreSession(session, ctx.restore.state);
+  return session;
 }
 
 class Blackjack {
@@ -495,6 +501,14 @@ class Blackjack {
   // Per-player view. Players' cards are public; only the dealer's hole card
   // is masked (null) until the dealer plays. Recipient-specific bits: whether
   // they hold a seat this round.
+  // Re-arm the decision/round timers a migration froze (see armDeadline).
+  resume() {
+    if (!(this.timer.deadline > Date.now())) return;
+    if (this.phase === 'bet') this.timer.rearm(() => this.phase === 'bet', () => this.betExpired());
+    else if (this.phase === 'play') this.timer.rearm(() => this.phase === 'play', () => this.turnExpired());
+    else if (this.phase === 'roundEnd') this.timer.rearm(() => this.phase === 'roundEnd', () => this.afterRound());
+  }
+
   view(id) {
     const base = {
       game: meta.id,

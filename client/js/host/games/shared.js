@@ -81,6 +81,21 @@ export class GameTimer {
     if (this.handle) clearTimeout(this.handle);
     this.handle = null;
   }
+
+  // Re-arm from a restored snapshot's deadline. The original arm() closures
+  // died with the old host's process, so the game supplies fresh ones —
+  // conditions are phase-based, so a timer whose moment passed while the
+  // host was gone fires immediately (or is refused by the guard).
+  rearm(samePhase, fn) {
+    this.clear();
+    if (!(this.deadline > Date.now()) || typeof fn !== 'function') return false;
+    this.handle = setTimeout(() => {
+      this.handle = null;
+      if (samePhase()) fn();
+    }, this.deadline - Date.now());
+    this.handle.unref?.();
+    return true;
+  }
 }
 
 // ---------- settings-phase ready gate ----------

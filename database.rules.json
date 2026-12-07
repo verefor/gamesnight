@@ -1,0 +1,66 @@
+// GamesNight Realtime Database rules — hardening layer.
+//
+// The relay is a message bus + presence map + persistence layer for the
+// host's in-browser room core. These rules add shape validation and size
+// caps that work WITHOUT authentication (the app currently has none).
+//
+// Rule-language note: shape checks live in `.validate`, which is skipped
+// for deletes — the app deletes constantly (message consumption, presence
+// cleanup, tombstone clears, session removal), and a `.write` shape
+// requirement would reject every one of them.
+//
+// Trust model note: the room code is the capability — anyone holding it can
+// write. Per-player isolation (private game state readable only by its
+// owner, host-only session nodes) requires Firebase anonymous auth + rules
+// keyed on auth.uid; see README "Hardening" for the upgrade path.
+//
+// Apply in the Firebase console: Realtime Database → Rules (comments are
+// fine — this is the rules language, not strict JSON) — or via the CLI.
+{
+  "rules": {
+    "rooms": {
+      "$code": {
+        ".read": true,
+        ".write": true,
+
+        // Presence: one entry per connected tab ({ ts }), removed on
+        // disconnect / leave / teardown.
+        "peers": {
+          "$peer": {
+            ".write": true,
+            ".validate": "newData.hasChildren(['ts']) && newData.child('ts').isNumber()"
+          }
+        },
+
+        // Per-peer inboxes: message envelopes { from, to, msg } — `msg` is a
+        // JSON string (chat images ride along, capped at 140k chars by the
+        // host core; 200k leaves headroom for the envelope).
+        "inbox": {
+          "$peer": {
+            "$key": {
+              ".write": true,
+              ".validate": "newData.child('from').isString() && newData.child('from').val().length <= 64 && newData.child('msg').isString() && newData.child('msg').val().length <= 200000"
+            }
+          }
+        },
+
+        // Identity tombstones: { id, name, color, wins, ts } — written by
+        // the host on departure, deleted on reattach.
+        "departed": {
+          "$clientId": {
+            ".write": true,
+            ".validate": "newData.hasChildren(['id', 'name', 'wins', 'ts']) && newData.child('wins').isNumber() && newData.child('ts').isNumber()"
+          }
+        },
+
+        // Session migration checkpoint: { v, ts, game, state, quitVotes,
+        // hostGone } — written by the host core (debounced + pagehide
+        // flush), deleted when the round ends.
+        "session": {
+          ".write": true,
+          ".validate": "newData.child('v').val() === 1 && newData.child('game').isString() && newData.child('game').val().length <= 24 && newData.hasChildren(['state'])"
+        }
+      }
+    }
+  }
+}

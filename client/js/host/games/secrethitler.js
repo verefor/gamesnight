@@ -20,6 +20,7 @@
 // failed election, non-votes count Nein, hands auto-discard/enact, undecided
 // executive powers pick randomly).
 import { clampInt, shuffle, GameTimer, ReadyGate } from './shared.js';
+import { snapshotSession, restoreSession } from '../session-snapshot.js';
 
 export const meta = {
   id: 'secrethitler',
@@ -69,7 +70,12 @@ const boardKeyFor = (n) => (n <= 6 ? 5 : n <= 8 ? 7 : 9);
 const fascistCountFor = (n) => (n <= 6 ? 1 : n <= 8 ? 2 : 3);
 
 export function create(ctx) {
-  return new SecretHitler(ctx);
+  const session = new SecretHitler(ctx);
+  // Migration support (see session-snapshot.js): every game gets the
+  // same generic state serializer; timers are re-armed by resume().
+  session.snapshot = () => snapshotSession(session);
+  if (ctx.restore) restoreSession(session, ctx.restore.state);
+  return session;
 }
 
 class SecretHitler {
@@ -742,6 +748,26 @@ class SecretHitler {
   // Per-player view. Role secrets (team lists, hands, peeks, investigations)
   // are included only in their owners' views; the board, tracker, ballots and
   // log are public. Spectators (mid-game joiners) see the public state.
+  // Re-arm the phase timer a migration froze. The turn timer guards switch
+  // on phase/step — exactly what armTurnTimer's callers guarded.
+  resume() {
+    if (!(this.turnTimer.deadline > Date.now())) return;
+    if (this.phase === 'election') {
+      this.turnTimer.rearm(() => this.phase === 'election', () => this.nominateTimeout());
+    } else if (this.phase === 'legislate' && this.step === 'president') {
+      this.turnTimer.rearm(() => this.phase === 'legislate' && this.step === 'president',
+        () => { this.addLog('The President hesitated — a policy was discarded for them.'); this.resolveDiscard(this.presHand[0]); });
+    } else if (this.phase === 'legislate' && this.step === 'chancellor') {
+      this.turnTimer.rearm(() => this.phase === 'legislate' && this.step === 'chancellor',
+        () => { this.addLog('The Chancellor hesitated — a policy was enacted for them.'); this.resolveEnact(this.chanHand[0]); });
+    } else if (this.phase === 'legislate' && this.step === 'vetoAnswer') {
+      this.turnTimer.rearm(() => this.phase === 'legislate' && this.step === 'vetoAnswer',
+        () => { this.addLog('The President did not answer — the veto is refused.'); this.resolveVetoAnswer(false); });
+    } else if (this.phase === 'action') {
+      this.turnTimer.rearm(() => this.phase === 'action', () => this.powerTimeout());
+    }
+  }
+
   view(id) {
     const base = {
       game: meta.id,
