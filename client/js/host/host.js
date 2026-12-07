@@ -1,16 +1,14 @@
 // Host core: the room "server" running inside the host player's browser.
 //
-// Ported from the old Node server (server/src/index.js): same message
-// protocol, validation, rate limits and GameManager wiring — but players are
-// WebRTC peers instead of WebSocket connections. The host's own messages
-// arrive through a loopback (its `send` closure IS the local onMessage
-// callback), so the host UI code is identical to a joiner's.
+// Players are peers on the relay transport (see net.js). The host's own
+// messages arrive through a loopback (its `send` closure IS the local
+// onMessage callback), so the host UI code is identical to a joiner's.
 //
-// Trust note: with the old server, the host machine terminated every message;
-// here every peer could in principle inject protocol messages directly. The
-// host still validates and rate-limits everything it relays, but a malicious
-// peer in the room could bypass it. Same trust level as sharing the room
-// code — play with people you invited.
+// Trust note: the relay carries protocol messages from every peer, so any
+// peer could in principle inject messages directly. The host still validates
+// and rate-limits everything it relays, but a malicious peer in the room
+// could bypass it. Same trust level as sharing the room code — play with
+// people you invited.
 
 import { Room, isLegalPlayerColor } from './room.js';
 import { GameManager } from './manager.js';
@@ -35,7 +33,7 @@ const MAX_MISSED_PINGS = 3;
 // A player whose relay presence vanished is parked this long before their
 // room slot is dropped: presence is deleted server-side the moment the socket
 // dies, often seconds BEFORE the client's SDK reconnects and re-publishes it
-// (see net.js keepPresence_). Dropping instantly used to kick players out of
+// (see net.js keepPresence_). Dropping instantly would kick players out of
 // games — sometimes aborting the round — for a two-second network hiccup.
 export const PRESENCE_GRACE_MS = 8000;
 
@@ -65,7 +63,7 @@ class HostCore {
     this.games = new GameManager({ room: this.room });
     this.games.onCheckpoint = (snap) => this.store?.set('session', snap);
     this.games.onSessionEnd = () => this.store?.remove('session');
-    this.byPeer = new Map(); // trystero peerId -> player
+    this.byPeer = new Map(); // relay peerId -> player
 
     if (adopt) {
       this.adopt_(adopt);
@@ -74,8 +72,7 @@ class HostCore {
 
     // The host player itself (tests host without playing). Its outbound
     // "socket" is the loopback, so broadcasts (which call every player's
-    // send) reach the host UI too — exactly like the old server echoing to
-    // the host's WebSocket.
+    // send) reach the host UI too.
     this.self = null;
     if (joinAsPlayer) {
       this.self = this.room.add(name, (obj) => onMessage(obj), clientId);
@@ -95,8 +92,8 @@ class HostCore {
   // Host hand-off: rebuild the room from a joiner's shadow snapshot (see
   // shadow.js). Players keep their ids, colors and send targets; lobby votes
   // and results-screen votes are restored. A round that was running is
-  // cancelled — sessions can't migrate (private state lives only in the old
-  // host's memory).
+  // restored from the relay session checkpoint when one exists (see
+  // session-snapshot.js); otherwise it is cancelled back to the lobby.
   adopt_(adopt) {
     let maxId = 0;
     for (const p of adopt.players) {
@@ -215,8 +212,8 @@ class HostCore {
       // Re-hello from the same transport address: the client rebuilt its
       // relay connection (blip, liveness rejoin, quick reload) faster than
       // presence noticed — or the old connection is a ghost. Re-deliver the
-      // session in place instead of swallowing the hello: swallowing used to
-      // strand the returning client on "Connecting…" until presence reaped
+      // session in place instead of swallowing the hello — a swallowed hello
+      // strands the returning client on "Connecting…" until presence reaps
       // the old entry (or forever, for ghosts).
       this.refresh_(player, msg);
       return;
@@ -345,9 +342,8 @@ class HostCore {
     this.games.onPlayerJoined(player); // lobby state, or slot into a running game
   }
 
-  // The message switch — a faithful port of the old server's per-connection
-  // handler. Everything is validated and rate-limited here; clients are never
-  // trusted.
+  // The message switch. Everything is validated and rate-limited here;
+  // clients are never trusted.
   handle_(player, msg) {
     switch (msg.t) {
       case 'hello':

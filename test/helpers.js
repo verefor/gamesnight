@@ -3,14 +3,13 @@
 // The host runs the room entirely in-process, so tests drive it without any
 // network: each "player" is a peer id with an inbox, and `send` feeds
 // messages straight into the same handleRemote() path real peers go through.
-// The shape of a client ({ messages, send, close }) matches what the old
-// WebSocket-based tests used, so the test bodies stay unchanged.
+// The shape of a client ({ messages, send, close }) is what the test bodies
+// drive.
 
 import { startHost } from '../client/js/host/host.js';
 
 // Create a host room. The host itself does NOT join as a player here — tests
-// connect explicit players, mirroring the old server where only ws clients
-// were players.
+// connect explicit players.
 export async function makeRoom({ maxPlayers = 12, pingPeer, presenceGraceMs = 0 } = {}) {
   // Loopback default presenceGraceMs = 0: client.close() IS a real departure
   // here (no relay presence layer), so drops must stay immediate. The grace
@@ -31,8 +30,7 @@ export async function makeRoom({ maxPlayers = 12, pingPeer, presenceGraceMs = 0 
   return s;
 }
 
-// Connect a fake peer: hello is sent immediately (like the old connect()
-// helper did after open). Returns { peerId, messages, send, close }.
+// Connect a fake peer: hello is sent immediately. Returns { peerId, messages, send, close }.
 export function connect(s, name, clientId = null) {
   const peerId = 'peer-' + ++s.core._peerN;
   s.inboxes.set(peerId, []);
@@ -105,6 +103,6 @@ export async function waitForQuitVotes(cl, pred, timeoutMs = 2000) {
   }
 }
 
-// The loopback room needs no teardown — kept so the old
-// `finally { await shutdown(s); }` blocks stay valid.
+// The loopback room needs no teardown — this no-op keeps
+// `finally { await shutdown(s); }` blocks valid.
 export async function shutdown() {}

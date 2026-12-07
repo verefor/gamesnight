@@ -1,5 +1,5 @@
-// Fireworks for winners — option 1 from the confetti spike (demo-confetti/).
-// canvas-confetti is the vendored UMD build; importing it sets window.confetti.
+// Fireworks for winners. canvas-confetti is the vendored UMD build;
+// importing it sets window.confetti.
 import './vendor/canvas-confetti-1.9.3.js';
 
 // Room accent (#06d6a0) + danger (#ff6b6b) from style.css, plus gold/blue/white.

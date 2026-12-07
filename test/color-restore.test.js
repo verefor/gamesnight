@@ -6,8 +6,8 @@ import { PALETTE } from '../client/js/palette.js';
 // The host core dispatches its own `welcome` synchronously during
 // construction — before net.core is assigned. The welcome handler asks for
 // the remembered color back via net.send (host path → core.localHandle);
-// that request used to be silently dropped, resetting the player to the
-// server-assigned color on every room they hosted.
+// a dropped request would reset the player to the server-assigned color on
+// every room they host.
 
 test('host: color restore requested while handling welcome reaches the core', async () => {
   const seen = [];

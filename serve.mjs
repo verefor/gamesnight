@@ -1,6 +1,5 @@
-// Local dev server for client/ with Cache-Control: no-store — plain
-// `python -m http.server` lets browsers serve STALE ES modules after edits,
-// which has caused hours of phantom bugs. Use: npm run dev
+// Local dev server for client/ with Cache-Control: no-store, so browsers
+// never serve stale ES modules after edits. Use: npm run dev
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';

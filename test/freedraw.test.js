@@ -277,7 +277,7 @@ test('freedraw: undo removes a fill entirely; walls it drew against become ghost
 
   fill(h, 'p1', 'p1-g', [0.2, 0.2], '#e63946');
   assert.equal(h.s.view('p1').strokes.at(-1).undoneSeq, 1,
-    'fills seeded after the undo stamp a later counter - the ghost no longer bounds them');
+    'fills seeded after the undo stamp a later counter - the ghost does not bound them');
 });
 
 test('freedraw: resync asks the manager for fresh views', () => {

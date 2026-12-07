@@ -122,11 +122,10 @@ test('board: tiles are a shuffled selection, never a file-order prefix', () => {
 });
 
 test('key: colors are shuffled across the board, never bundled', () => {
-  // Regression: the color key used to be laid over the board in bundle order
-  // (9 opener, 8 other, 7 neutral, assassin last) because shuffling the
-  // finished word→color Map was a no-op. Two deals with different rng: the
-  // layout must not be the bundle pattern, and the assassin must not sit at
-  // the same position twice.
+  // The color key must be shuffled across the board, never bundled in
+  // deal order (9 opener, 8 other, 7 neutral, assassin last). Two deals with
+  // different rng: the layout must not be the bundle pattern, and the
+  // assassin must not sit at the same position twice.
   const assassinAt = [];
   for (const seed of [0.5, 0.9]) {
     const { s } = makeSession([P('p1'), P('p2'), P('p3'), P('p4')], { rng: () => seed });

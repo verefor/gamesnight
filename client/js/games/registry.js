@@ -1,5 +1,5 @@
 // Client-side game UI registry: game id -> UI class. Must stay in sync with
-// server/src/games/registry.js, which is the source of truth for the lobby list.
+// client/js/host/games/registry.js, the source of truth for the lobby list.
 import { HangmanUi } from './hangman.js';
 import { BoggleUi } from './boggle.js';
 import { BlackjackUi } from './blackjack.js';

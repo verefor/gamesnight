@@ -168,9 +168,9 @@ test('net: in-flight presence keeper must not republish a ghost after leave', as
 test('waitConnected_ resolves when .info/connected is already true at attach', async () => {
   // The real SDK raises the current value SYNCHRONOUSLY inside onValue().
   // On a same-page rejoin the socket is up, so the first event is `true` and
-  // fires before the listener handle is assigned — the old code detached the
-  // listener right there, threw a TDZ ReferenceError, and the promise never
-  // settled (stuck on "Connecting…" forever). Regression guard for that.
+  // fires before the listener handle is assigned — detaching the listener
+  // right there would throw a TDZ ReferenceError and the promise would never
+  // settle (stuck on "Connecting…" forever).
   const fires = [];
   const mod = {
     ref: (_db, path) => ({ path }),

@@ -1,8 +1,7 @@
 // In-memory room state for the host's browser: players, colors, chat history.
-// Ported from the old Node server (server/src/room.js) — identical behavior,
-// but a player's outbound transport is a plain `send(obj)` function instead
-// of a WebSocket (remote peers → Trystero data channel, the host itself →
-// loopback into the local message handler).
+// A player's outbound transport is a plain `send(obj)` function (relay
+// transport for remote peers, loopback into the local message handler for
+// the host itself).
 
 import { PALETTE, PLAYER_PALETTE, isLegalPlayerColor } from '../palette.js';
 

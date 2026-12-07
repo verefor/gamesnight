@@ -83,7 +83,7 @@ export class GameTimer {
   }
 
   // Re-arm from a restored snapshot's deadline. The original arm() closures
-  // died with the old host's process, so the game supplies fresh ones —
+  // died with the departed host's tab, so the game supplies fresh ones —
   // conditions are phase-based, so a timer whose moment passed while the
   // host was gone fires immediately (or is refused by the guard).
   rearm(samePhase, fn) {

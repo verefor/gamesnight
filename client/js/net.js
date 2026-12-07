@@ -23,8 +23,8 @@
 // onDisconnect().remove() on it — Firebase deletes the entry the moment the
 // socket dies. The arming+publish is REDONE on every relay reconnect (the
 // .info/connected keeper, keepPresence_): after a blip the server has already
-// executed the old onDisconnect, so a client that published presence once
-// would stay invisible to its peers for the rest of the session. A value
+// executed the previously armed onDisconnect, so a client that published
+// presence once would stay invisible to its peers for the rest of the session. A value
 // listener on `peers` fires once with the CURRENT members (peers that joined
 // before you do NOT produce leave events) and then on every membership
 // change; the peer set is diffed against the previous one, which gives fast
@@ -38,15 +38,15 @@
 // The room code is the whole address: both sides derive the same RTDB
 // subtree from it. No IP, no port, no server anywhere else.
 
-import './compat.js'; // polyfills for older browsers (must load before the vendor bundle)
+import './compat.js'; // polyfills for older browsers
 import { newRoomCode, normalizeCode } from './invite.js';
 import { pickHost } from './shadow.js';
 import { FIREBASE_CONFIG } from './config.js';
 
 // Diagnostics — browser console only (keeps node:test TAP output clean).
-// Bump when transport internals change: a stale cached module shows the old
-// number in the console.
-const TRANSPORT_VERSION = 14; // RTDB relay: re-armed presence, unload-proof bye, session/tombstone persistence
+// Bump when transport internals change: the console logs the number of the
+// loaded build, so a stale cached module is visible.
+const TRANSPORT_VERSION = 14;
 const logInfo = (...args) => { if (globalThis.window) console.info('[gamesnight]', ...args); };
 
 const READY_TIMEOUT_MS = 6000;      // relay subscription must confirm within 6 s (+4 s grace)
@@ -303,18 +303,17 @@ export class Net {
     // Membership: the first `value` event carries the CURRENT peer set.
     // Listeners are detached via the unsubscribe function onValue/onChildAdded
     // RETURN — mod.off() with that handle matches nothing (it compares against
-    // the original callback), so the old teardown silently leaked every
-    // session's listeners: duplicate deliveries and ghost callbacks.
+    // the original callback).
     this.unsubscribers.push(mod.onValue(this.peersRef_, (snap) => this.onPeersSync_(snap)));
     this.unsubscribers.push(mod.onChildAdded(this.inboxRef_, (snap) => this.onInboxChild_(snap)));
 
     // Presence keeper: re-arm disconnect cleanup and re-publish our presence
     // entry on EVERY connect event. After a socket drop the server has already
     // executed the previous onDisconnect (the peer entry is gone), so a client
-    // that only set presence once stayed invisible for the rest of the session
-    // after any network blip — peers diffed us out, broadcasts skipped us, and
-    // the joiner sat silent until liveness forced a full rejoin. The RTDB SDK
-    // reconnects on its own; this is what makes that reconnect seamless.
+    // that set presence only once stays invisible after any network blip —
+    // peers diff it out, broadcasts skip it, and the joiner sits silent until
+    // liveness forces a full rejoin. The RTDB SDK reconnects on its own; this
+    // is what makes that reconnect seamless.
     const connRef = mod.ref(db, '.info/connected');
     this.unsubscribers.push(mod.onValue(connRef, (snap) => {
       if (this.stopped) return;
@@ -341,9 +340,9 @@ export class Net {
   // Re-arm onDisconnect cleanup, then publish presence. Runs on the first
   // connect and on every SDK auto-reconnect (network blip, sleep/wake).
   // Epoch-guarded: a teardown (leave, rejoin, fail) must not be followed by
-  // lingering continuations — an in-flight keeper that landed after teardown
-  // used to re-publish a GHOST presence entry and re-arm cleanup on a dead
-  // session, so the room kept showing a player who had left.
+  // lingering continuations — an in-flight keeper landing after teardown
+  // would re-publish a ghost presence entry and re-arm cleanup on a dead
+  // session, leaving a player shown in the room after they left.
   async keepPresence_() {
     const mod = this.mod;
     const epoch = this.epoch;
@@ -372,10 +371,10 @@ export class Net {
   // Resolve once the relay socket is up. The SDK raises .info/connected's
   // CURRENT value SYNCHRONOUSLY inside onValue() — on a same-page rejoin the
   // socket is already up, so the first event is `true` and fires BEFORE the
-  // listener handle exists. Referencing the handle there (the old code did,
-  // to detach itself) threw a TDZ ReferenceError, resolve() never ran, and
-  // the whole open stalled on this await forever: "Connecting…" with no
-  // hello, no timeout, no recovery. Detach asynchronously instead.
+  // listener handle exists. Referencing the handle there (to detach it)
+  // throws a TDZ ReferenceError and the whole open would stall on this await
+  // forever: "Connecting…" with no hello, no timeout, no recovery. Detach
+  // asynchronously instead.
   waitConnected_(mod, db) {
     return new Promise((resolve, reject) => {
       const ref = mod.ref(db, '.info/connected');
@@ -431,9 +430,9 @@ export class Net {
     this.mod?.remove(snap.ref).catch?.(() => {}); // consume: never replayed
     if (!this.inboxReady_) return; // stale traffic from a previous session
     // Messages travel as JSON strings: Firebase RTDB drops empty arrays and
-    // objects (they are indistinguishable from a missing key), which used to
-    // corrupt every payload that legitimately carried one — an empty chat
-    // history, a draw's empty winners list, an empty events buffer.
+    // objects (they are indistinguishable from a missing key), so payloads
+    // that legitimately carry one — an empty chat history, a draw's empty
+    // winners list, an empty events buffer — would corrupt without this.
     let msg = val.msg;
     if (typeof msg === 'string') {
       try {
@@ -588,8 +587,7 @@ export class Net {
     // it right back. If the host's address is present again, probe ONCE: a
     // live core answers immediately (its socket is up — that is why presence
     // returned), so silence means the core is dead — a REFRESHING host tab,
-    // whose new page republishes presence but runs no core. Probing the old
-    // three times used to stall every hand-off ~4.5 s extra. When the host's
+    // whose new page republishes presence but runs no core. When the host's
     // address is simply gone (tab closed), skip probing and elect right away.
     if (this.election.hostPeerId && this.livePeers.has(this.election.hostPeerId) && this.election.probes < 1) {
       this.probeHost_();
@@ -664,10 +662,10 @@ export class Net {
     this.relaySend({ msg: { t: 'adopted' } });
     this.mode = 'host';
     try {
-      // The relay carries what the old host's memory would have lost:
+      // The relay carries what the departed host's memory would have lost:
       // identity tombstones and, when a game was running, its migration
-      // checkpoint. Both are best-effort reads — absent nodes degrade to
-      // exactly the pre-persistence behavior.
+      // checkpoint. Both are best-effort reads — absent nodes simply
+      // restore nothing.
       const [departed, session] = await Promise.all([
         this.store.get('departed').catch(() => ({})),
         this.store.get('session').catch(() => null),

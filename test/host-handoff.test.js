@@ -19,7 +19,7 @@ test('pickHost: skips dead peers, failed candidates, and the dead host', () => {
   const players = [P('p1', 'a'), P('p2', 'b'), P('p3', 'c')];
   // p2 offline → p3 wins
   assert.equal(pickHost(players, 'p9', 'p1', new Set(['c']), new Set()).id, 'p3');
-  // p3 previously failed to adopt too → nobody left (caller falls back)
+  // p3 has failed too → nobody left (caller falls back)
   assert.equal(pickHost(players, 'p9', 'p1', new Set(['c']), new Set(['p3'])), null);
 });
 

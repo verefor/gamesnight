@@ -7,7 +7,7 @@ import { celebrate } from '../celebrate.js';
 
 const SIZE = 4;
 
-// Same scoring table as the server (server/src/games/boggle.js) — display only.
+// Same scoring table as the host side — display only.
 function wordScore(word) {
   if (word.length <= 4) return 1;
   if (word.length === 5) return 2;

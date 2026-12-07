@@ -51,7 +51,7 @@ Open two tabs on http://localhost:8080 — host in one, join with the code in th
   - `js/net.js` — relay transport ([firebase-js-sdk](https://github.com/firebase/firebase-js-sdk) 13.4, app + database ESM builds vendored in `js/vendor/`): one Realtime Database subtree per room code (`rooms/<code>/…`), per-peer inboxes for sends, membership via an `onDisconnect`-backed `peers` map (~fast host-leave detection). App-level star topology: joiners unicast actions to the host, the host broadcasts state. Joiners identify the host as the peer that sent them `welcome`; reconnects re-`hello` and the host reattaches them by their per-tab client id (`sessionStorage` — survives reloads, not tab closes).
   - `js/host/` — the room "server" running in the host's browser: `host.js` (message validation + rate limits + ping/eviction), `room.js` (roster, colors, chat history), `manager.js` (lobby/end/quit votes), `games/` (all 20 game engines — pure modules with no DOM or network dependencies), `data.js` (lazy-loads the Boggle dictionary, the drawing word packs and the Codenames core word list from `client/data/`, host-only).
   - `js/` — join-side UI: join/host screens, roster, chat, cursor layer, per-game UIs in `js/games/`.
-- **`client/data/`** — Boggle dictionary (~370k words) + skribbl word list; fetched only when hosting.
+- **`client/data/`** — Boggle dictionary (~370k words), skribbl word list and the Codenames core word list; fetched only when hosting.
 - **`test/`** — node:test suite driving the host core through a loopback harness (fake peers with inboxes), covering joins, chat, rate limits, votes, reconnect identity reattachment, and every game session.
 - **`.github/workflows/deploy.yml`** — pushes `client/` to GitHub Pages.
 
@@ -59,7 +59,7 @@ Open two tabs on http://localhost:8080 — host in one, join with the code in th
 
 **Failure modes**
 
-- Host tab closes → the lowest-id live player automatically takes over as host in the same room (same code): roster, chat history, lobby votes, results-screen votes and identity tombstones survive. A round that was running **migrates too**: the outgoing host checkpoints its live session to the relay (debounced during play, flushed on pagehide) and the successor restores it — same game, same state, timers re-armed. Games whose state cannot be serialized, or whose host's departure legitimately ends them (e.g. the hangman word master leaving a two-player round), fall back to the old behavior and cancel back to the lobby.
+- Host tab closes → the lowest-id live player automatically takes over as host in the same room (same code): roster, chat history, lobby votes, results-screen votes and identity tombstones survive. A round that was running **migrates too**: the outgoing host checkpoints its live session to the relay (debounced during play, flushed on pagehide) and the successor restores it — same game, same state, timers re-armed. Games whose state cannot be serialized, or whose host's departure legitimately ends them (e.g. the hangman word master leaving a two-player round), cancel back to the lobby instead.
 - Joiner tab reload / network blip → auto-reconnect with backoff; the host keeps their seat, color and votes (keyed by the tab's client id, which survives reloads).
 - A peer that stops answering pings for 15 s is dropped by the host.
 
@@ -140,7 +140,3 @@ Turn indicator and role badges in the player list are driven by the game state's
 - All client input is validated and rate-limited by the host core before it is relayed; rendering is `textContent`-only. Caveat: the host's browser is the only authority, and the room code plus the public key are all a technically savvy player needs to inject protocol messages into the relay channel directly. Play with people you invited.
 - Room traffic flows through a Firebase Realtime Database namespaced by unguessable room codes (`rooms/<code>/…`); the web API key is public by design and security rules only ever expose those subtrees.
 - Nothing is persisted anywhere except each browser's own localStorage (name, color, last code) and sessionStorage (per-tab client id).
-
-## Docs
-
-- [PLAN.md](PLAN.md) — architecture notes and history.

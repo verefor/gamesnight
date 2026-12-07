@@ -1,9 +1,9 @@
 // HostShadow: every joiner mirrors the room state from the host's broadcasts.
 // When the host tab disappears, the elected successor promotes its shadow to
-// a real HostCore (see net.js adoption) — same room code, no re-join, lobby
-// and results state survive. Game sessions do NOT migrate (private state like
-// hole cards or the secret word exists only in the host's memory): a round
-// running at hand-off is cancelled back to the lobby.
+// a real HostCore (see net.js adoption) — same room code, no re-join, roster,
+// chat and votes survive. A round that was running continues under the
+// successor from the session checkpoint the host persisted to the relay (see
+// session-snapshot.js); the shadow itself carries no game state.
 
 // Deterministic successor election: lowest player id among the players that
 // are neither the dead host, nor known-failed, and are either us or still
@@ -110,7 +110,9 @@ export class HostShadow {
   }
 
   // Snapshot for adoption: everything the successor needs to rebuild the
-  // room. Game-phase snapshots degrade to the lobby (sessions can't migrate).
+  // room. Game-phase snapshots report the lobby phase — game state is not
+  // mirrored here (a running round's state arrives separately, from the
+  // relay's session checkpoint).
   snapshot() {
     const hadGame = this.phase === 'game';
     const phase = hadGame ? 'lobby' : this.phase;

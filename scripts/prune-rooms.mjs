@@ -1,11 +1,10 @@
 // Maintenance: delete room trees with no live presence.
 //
-// Room relay nodes (`rooms/<code>/…`) used to linger forever after their
-// players left — identity tombstones and stale session checkpoints keep the
-// node alive even though `peers`/`inbox` self-clean via onDisconnect. The
-// client now wipes the node when the last player leaves; this script cleans
-// up anything that accumulated before that fix (or after a host crash with
-// no successor).
+// Room relay nodes (`rooms/<code>/…`) keep identity tombstones and stale
+// session checkpoints even though `peers`/`inbox` self-clean via
+// onDisconnect. The client wipes the node when the last player leaves; this
+// script cleans up anything left behind — e.g. after a host crash with no
+// successor.
 //
 // Usage:
 //   node scripts/prune-rooms.mjs --dry-run CODE [CODE…]

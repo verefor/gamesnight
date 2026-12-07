@@ -74,7 +74,7 @@ test('settings carryover: survives the lobby, other games unaffected, aborts kee
 
 test('settings carryover: saved values are re-clamped, garbage keys dropped', () => {
   const gm = new GameManager({ room: makeRoom(['p1', 'p2', 'p3']) });
-  // Simulate stale/corrupt saved state (e.g. from an older version).
+  // Simulate stale/corrupt saved state.
   gm.lastSettings.set('impostor', { revealMode: 'bogus', nonsense: 1, roundMinutes: 99, impostorKnows: 'no' });
   gm.start('impostor');
   const s = gm.session.view('p1').settings;

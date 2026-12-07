@@ -1,8 +1,8 @@
 // Room-code helpers (client side).
 //
 // The code is the whole address: a short random key both the host and the
-// joiners hand to the P2P layer (Trystero derives the nostr relay topic and
-// encryption keys from it). No IP, no port — the host's browser IS the server.
+// joiners hand to the relay transport, which names the RTDB subtree after it
+// (rooms/<code>/…). No IP, no port — the host's browser IS the server.
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // Crockford — no I, L, O, U
 const CODE_LEN = 6;

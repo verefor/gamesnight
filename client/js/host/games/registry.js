@@ -1,4 +1,4 @@
-// Server-side game registry: id -> module. Add a game by creating a file that
+// Host-side game registry: id -> module. Add a game by creating a file that
 // exports `meta` ({ id, name, desc, minPlayers, maxPlayers }) and `create(ctx)`,
 // then listing it here. gameMetas() feeds the client's lobby menu.
 import * as hangman from './hangman.js';

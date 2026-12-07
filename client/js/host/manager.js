@@ -3,9 +3,8 @@
 // player gets their own personalized `game` message — games must not
 // broadcast secrets globally).
 //
-// Ported from the old Node server — the only change is transport: messages go
-// out through each player's `send(obj)` closure (data channel or loopback)
-// instead of a WebSocket.
+// Messages go out through each player's `send(obj)` closure (relay transport,
+// or loopback for the host itself).
 import { GAMES, gameMetas } from './games/registry.js';
 
 // Session checkpoints are debounced — a fast-paced game (strokes, claims)
