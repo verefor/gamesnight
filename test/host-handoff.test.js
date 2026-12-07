@@ -230,3 +230,52 @@ test('hand-off e2e: host player leaves, successor adopts, play continues', async
     await shutdown();
   }
 });
+
+test('adoption parks the old host identity: refreshing host reattaches with id, color, wins', async () => {
+  // A host REFRESH reloads the page and auto-joins with the same client id.
+  // The adopter must park that identity so the reattach keeps the same
+  // player id, color and win count instead of minting a stranger.
+  const shadow = new HostShadow();
+  shadow.apply({
+    t: 'welcome',
+    you: 'p2',
+    hostId: 'p1',
+    // In relay transport the host's roster entry carries its relay address
+    // (= clientId); the loopback harness has none, so it is set by hand the
+    // way production would see it.
+    players: [
+      { id: 'p1', name: 'Ann', color: '#111111', wins: 3, peerId: 'client-aaaaaaaaaaaa' },
+      { id: 'p2', name: 'Bob', color: '#222222', wins: 0, peerId: 'client-bbbbbbbbbbbb' },
+    ],
+    chat: [],
+  });
+  const snap = shadow.snapshot();
+  assert.equal(snap.oldHostId, 'p1');
+
+  const sent = new Map([
+    ['client-aaaaaaaaaaaa', []],
+    ['client-bbbbbbbbbbbb', []],
+  ]);
+  const local = [];
+  const core = await startHost({
+    name: 'Bob',
+    clientId: 'client-bbbbbbbbbbbb',
+    joinAsPlayer: true,
+    adopt: { ...snap, oldHostPeerId: 'client-aaaaaaaaaaaa' },
+    sendTo: (peerId, obj) => sent.get(peerId)?.push(obj),
+    onMessage: (obj) => local.push(obj),
+    pingPeer: async () => 1,
+  });
+  try {
+    // Ann's page came back and helloes with her client id.
+    core.handleRemote('client-aaaaaaaaaaaa', { t: 'hello', name: 'Ann', clientId: 'client-aaaaaaaaaaaa' });
+    const w = await waitFor(sent.get('client-aaaaaaaaaaaa'), (m) => m.t === 'welcome');
+    assert.equal(w.you, 'p1', 'same player id after the refresh');
+    const ann = w.players.find((p) => p.id === 'p1');
+    assert.equal(ann.wins, 3, 'win count restored');
+    assert.equal(ann.color, '#111111', 'color restored');
+    assert.equal(core.room.roster().length, 2, 'no duplicate roster entry');
+  } finally {
+    // loopback core: nothing to tear down
+  }
+});

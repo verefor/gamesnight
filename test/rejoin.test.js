@@ -274,23 +274,39 @@ test('election: host presence flicker probes instead of deposing; live core re-l
   }
 });
 
-test('election: dead core stays silent, then a successor is elected', async () => {
+test('election: presence back + dead core, one probe then elect (host refresh)', async () => {
   const sent = [];
   const net = electionNet(sent);
   try {
     net.onPeersSync_(fakePeersSnap(['client-cara'])); // host gone
-    net.onPeersSync_(fakePeersSnap(['client-host', 'client-cara'])); // presence back (reload), core dead
+    net.onPeersSync_(fakePeersSnap(['client-host', 'client-cara'])); // presence back (refreshing page)
 
-    // Probe 1 went out at presence-return; the budget allows two more.
-    await wait(1600); // probe 2
-    assert.equal(net.election.probes, 2);
-    await wait(1600); // probe 3
-    assert.equal(net.election.probes, 3);
-    assert.equal(sent.filter((m) => m.msg?.t === 'hello').length, 3, 'exactly three probes');
-    await wait(1600); // last probe timeout → pickHost (self-adoption guard armed)
-    assert.equal(sent.filter((m) => m.msg?.t === 'hello').length, 3, 'no fourth probe');
+    // Exactly ONE probe: a live core answers its first probe (its socket is
+    // up — that is why presence returned); silence means the core is dead and
+    // the election must not burn ~4.5 s on two more probes.
+    assert.equal(net.election.probes, 1);
+    await wait(1600); // probe timeout → budget exhausted → pickHost
+    assert.equal(net.election.probes, 1, 'no second probe');
+    assert.equal(sent.filter((m) => m.msg?.t === 'hello').length, 1, 'exactly one probe');
     // pickHost picks the lowest live id after the host — ourselves (p2) — and
     // parks on the self-adoption guard window. No adopted broadcast yet.
+    assert.equal(sent.some((m) => m.msg?.t === 'adopted'), false);
+    assert.ok(net.election, 'election pending (self-adoption guard)');
+  } finally {
+    net.hardClose_();
+  }
+});
+
+test('election: host gone without presence return, straight to election (no probes)', async () => {
+  const sent = [];
+  const net = electionNet(sent);
+  try {
+    net.onPeersSync_(fakePeersSnap(['client-cara'])); // host gone (tab closed), never comes back
+    await wait(1400); // initial delay -> pickHost directly; probing is pointless
+    assert.equal(net.election.probes, 0, 'no probes without presence');
+    assert.equal(sent.filter((m) => m.msg?.t === 'hello').length, 0, 'no probe hellos');
+    // pickHost picks the lowest live id after the host — ourselves (p2) — and
+    // parks on the self-adoption guard window (adopting at ~1.7 s total).
     assert.equal(sent.some((m) => m.msg?.t === 'adopted'), false);
     assert.ok(net.election, 'election pending (self-adoption guard)');
   } finally {

@@ -360,6 +360,23 @@ window.addEventListener('beforeunload', (e) => {
   return '';
 });
 
+// ---------- unload goodbye + bfcache resync (joiners) ----------
+
+// A joiner's tab being closed, refreshed or navigated away kills the relay
+// socket mid-flight — the SDK's queued bye is not guaranteed to flush. The
+// browser fires pagehide reliably (mobile included, bfcache included), and
+// net.goodbye() files the bye through the unload-proof REST channel so the
+// host drops the player instantly instead of after the presence grace window.
+window.addEventListener('pagehide', () => {
+  if (net.mode === 'join' && !net.stopped) net.goodbye();
+});
+
+// Restored from the back/forward cache: the old relay session died with the
+// freeze. Re-open immediately instead of waiting out the liveness timeout.
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted && net.mode === 'join' && !net.stopped) net.resync();
+});
+
 // ---------- room code chip (host only) ----------
 
 const roomChip = $('room-chip');

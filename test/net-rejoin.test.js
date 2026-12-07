@@ -176,3 +176,37 @@ test('waitConnected_ resolves when .info/connected is already true at attach', a
   await net.waitConnected_(mod, {});
   assert.deepEqual(fires, ['attach', 'detached'], 'resolved synchronously and detached cleanly');
 });
+
+test('goodbye files the bye through the unload-proof REST channel', async () => {
+  const beacons = [];
+  const hadNavigator = typeof globalThis.navigator !== 'undefined';
+  const prevNavigator = globalThis.navigator;
+  globalThis.navigator = { sendBeacon: (url, blob) => { beacons.push({ url, blob }); return true; } };
+  const net = new Net({ onMessage: () => {}, onStatus: () => {}, shadow: null });
+  const relays = [];
+  net.relaySend = (o) => relays.push(o);
+  net.mode = 'join';
+  net.stopped = false;
+  net.code = 'ABC123';
+  net.myPeerId = 'client-me';
+  net.hostPeerId = 'client-host';
+  try {
+    net.goodbye();
+    assert.deepEqual(relays, [{ to: 'client-host', msg: { t: 'bye' } }], 'normal channel still used');
+    assert.equal(beacons.length, 1, 'beacon filed');
+    assert.ok(beacons[0].url.endsWith('/rooms/ABC123/inbox/client-host.json'), 'beacon targets the host inbox via REST');
+    const parsed = JSON.parse(await beacons[0].blob.text());
+    assert.equal(parsed.from, 'client-me');
+    assert.equal(parsed.to, 'client-host');
+    assert.deepEqual(JSON.parse(parsed.msg), { t: 'bye' });
+    // host mode / stopped sessions stay silent
+    beacons.length = 0;
+    net.mode = 'host';
+    net.goodbye();
+    assert.equal(beacons.length, 0);
+  } finally {
+    if (hadNavigator) globalThis.navigator = prevNavigator;
+    else delete globalThis.navigator;
+    net.hardClose_();
+  }
+});

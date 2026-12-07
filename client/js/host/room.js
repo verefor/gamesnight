@@ -76,12 +76,20 @@ export class Room {
     if (had && p?.clientId) {
       // Remember the identity AND the win count so a rejoin (same clientId or
       // just the same name) picks up where the player left off.
-      this.departed.set(p.clientId, { id: p.id, name: p.name, color: p.color, wins: p.wins ?? 0 });
-      if (this.departed.size > 50) {
-        this.departed.delete(this.departed.keys().next().value);
-      }
+      this.parkIdentity(p.clientId, p);
     }
     return had;
+  }
+
+  // Remember a departed client's identity, keyed by their client-generated
+  // id: a returning hello reattaches to the SAME player — id, color and win
+  // count survive the round trip. Capped so long sessions stay bounded.
+  parkIdentity(clientId, { id, name, color, wins }) {
+    if (!clientId) return;
+    this.departed.set(clientId, { id, name, color, wins: wins ?? 0 });
+    if (this.departed.size > 50) {
+      this.departed.delete(this.departed.keys().next().value);
+    }
   }
 
   publicPlayer(p) {

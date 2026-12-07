@@ -46,7 +46,7 @@ import { FIREBASE_CONFIG } from './config.js';
 // Diagnostics — browser console only (keeps node:test TAP output clean).
 // Bump when transport internals change: a stale cached module shows the old
 // number in the console.
-const TRANSPORT_VERSION = 12; // RTDB relay: re-armed presence, sync-safe connect wait, proper listener teardown
+const TRANSPORT_VERSION = 13; // RTDB relay: re-armed presence, sync-safe connect wait, unload-proof goodbye
 const logInfo = (...args) => { if (globalThis.window) console.info('[gamesnight]', ...args); };
 
 const READY_TIMEOUT_MS = 6000;      // relay subscription must confirm within 6 s (+4 s grace)
@@ -131,14 +131,46 @@ export class Net {
   close() {
     // Best-effort goodbye: the host drops us from the room immediately
     // instead of parking us for the presence grace window (see host.js
-    // peerLeft). Queued by the SDK, so it flushes even on a flaky socket.
-    if (this.mode === 'join' && this.hostPeerId && this.mod) {
-      this.relaySend({ to: this.hostPeerId, msg: { t: 'bye' } });
-    }
+    // peerLeft). Also filed through the unload-proof channel below — the
+    // SDK's websocket write is not guaranteed to flush during teardown.
+    this.goodbye();
     this.stopped = true;
     this.clearTimers_();
     this.teardownAll_();
     this.status_('closed');
+  }
+
+  // Tell the host we are leaving, on TWO channels:
+  //  1. the normal relay (queued by the SDK; flushes while the socket lives)
+  //  2. the RTDB REST endpoint via sendBeacon / fetch keepalive — the browser
+  //     guarantees these outlive the page, which the websocket does not.
+  // This is what makes a tab close or refresh drop the player INSTANTLY
+  // instead of after the presence grace window. Idempotent on the host: a
+  // duplicate bye from an unknown peer is ignored (handleRemote).
+  goodbye() {
+    if (this.mode !== 'join' || !this.hostPeerId || !this.code || !this.myPeerId) return;
+    const msg = { t: 'bye' };
+    try {
+      this.relaySend({ to: this.hostPeerId, msg });
+    } catch {}
+    try {
+      const url = `${FIREBASE_CONFIG.databaseURL}/rooms/${this.code}/inbox/${this.hostPeerId}.json`;
+      const body = JSON.stringify({ from: this.myPeerId, to: this.hostPeerId, msg: JSON.stringify(msg) });
+      if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        // text/plain is CORS-safelisted — sendBeacon rejects other types.
+        navigator.sendBeacon(url, new Blob([body], { type: 'text/plain' }));
+      } else {
+        fetch(url, { method: 'POST', body, keepalive: true }).catch(() => {});
+      }
+    } catch {}
+  }
+
+  // The page came back from the back/forward cache: its relay session died
+  // with the freeze (socket closed, presence removed). Re-open immediately
+  // instead of sitting silent until the 20 s liveness timeout notices.
+  resync() {
+    if (this.stopped || this.mode !== 'join' || !this.hostPeerId) return;
+    this.scheduleRejoin_('Connection restored — resyncing…');
   }
 
   // ---------- setup ----------
@@ -300,8 +332,10 @@ export class Net {
         this.core?.peerBack?.(pid);
       }
       // The vanished host's presence came back — their relay connection
-      // rebuilt (network blip, brief sleep). Their core may well still be
-      // alive; probing (probeHost_) lets it prove that before we depose it.
+      // rebuilt (network blip, brief sleep, or a REFRESHING host tab whose
+      // new page re-publishes presence while its old core is gone). Their
+      // core may well still be alive; probing (probeHost_) lets it prove
+      // that before we depose it. One probe is enough — see attemptElection_.
       if (this.election && pid === this.election.hostPeerId && !this.hostPeerId) {
         this.probeHost_();
       }
@@ -345,7 +379,10 @@ export class Net {
 
   sendHelloRelay_(attempt = 0) {
     if (this.stopped || this.mode !== 'join' || this.hostPeerId) return;
-    if (attempt > 12) return;
+    // Retry window sized to outlive a host hand-off (~3.2 s): a joiner
+    // arriving mid-election would otherwise exhaust its hellos before the
+    // new core exists to answer them.
+    if (attempt > 15) return;
     this.relaySend({ msg: { t: 'hello', name: this.name, clientId: this.clientId } });
     this.timers.push(setTimeout(() => this.sendHelloRelay_(attempt + 1), 500));
   }
@@ -463,10 +500,13 @@ export class Net {
     if (this.stopped || this.mode !== 'join' || !this.election || this.hostPeerId) return;
     // Relay presence cannot tell a dead host core from a rebuilt connection
     // (network blip, brief sleep): both drop the presence entry and may bring
-    // it right back. Before deposing the host, hello their address a bounded
-    // number of times — a live core answers with a welcome (plus a full state
-    // refresh, see host.js refresh_), a dead one stays silent.
-    if (this.election.hostPeerId && this.livePeers.has(this.election.hostPeerId) && this.election.probes < 3) {
+    // it right back. If the host's address is present again, probe ONCE: a
+    // live core answers immediately (its socket is up — that is why presence
+    // returned), so silence means the core is dead — a REFRESHING host tab,
+    // whose new page republishes presence but runs no core. Probing the old
+    // three times used to stall every hand-off ~4.5 s extra. When the host's
+    // address is simply gone (tab closed), skip probing and elect right away.
+    if (this.election.hostPeerId && this.livePeers.has(this.election.hostPeerId) && this.election.probes < 1) {
       this.probeHost_();
       return;
     }
@@ -528,13 +568,18 @@ export class Net {
   // Promote our shadow snapshot to a real host core in the same room.
   async adopt_(snap) {
     if (this.stopped || this.mode !== 'join') return;
+    // The departed host's transport address (their relay presence key). The
+    // shadow can't carry it — the host's own roster entry has peerId null —
+    // but the new core needs it to park the old host's identity so a
+    // REFRESHING host reattaches with the same player id, color and wins.
+    const oldHostPeerId = this.election?.hostPeerId ?? null;
     this.election = null;
     // Announce first (single ordered channel): everyone switches their host
     // to us before the new core's state broadcasts arrive.
     this.relaySend({ msg: { t: 'adopted' } });
     this.mode = 'host';
     try {
-      await this.startCore_({ name: this.name, clientId: this.clientId, adopt: snap });
+      await this.startCore_({ name: this.name, clientId: this.clientId, adopt: { ...snap, oldHostPeerId } });
     } catch (err) {
       this.fail_('Could not take over the room: ' + (err?.message || 'unknown error'));
     }

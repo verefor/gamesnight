@@ -86,7 +86,14 @@ class HostCore {
   adopt_(adopt) {
     let maxId = 0;
     for (const p of adopt.players) {
-      if (p.id === adopt.oldHostId) continue; // the departed host is gone
+      if (p.id === adopt.oldHostId) {
+        // Park the departed host's identity: a REFRESHING host reloads and
+        // auto-joins with the same client id, and the parked entry makes that
+        // hello reattach to the same player (id, color, win count) instead of
+        // minting a stranger with a fresh id and a zeroed score.
+        if (adopt.oldHostPeerId) this.room.parkIdentity(adopt.oldHostPeerId, p);
+        continue; // the departed host is gone
+      }
       const isSelf = p.id === adopt.selfId;
       const player = {
         id: p.id,
