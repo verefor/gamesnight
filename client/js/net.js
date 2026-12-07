@@ -154,11 +154,12 @@ export class Net {
   }
 
   close() {
-    // Best-effort goodbye: the host drops us from the room immediately
-    // instead of parking us for the presence grace window (see host.js
-    // peerLeft). Also filed through the unload-proof channel below — the
-    // SDK's websocket write is not guaranteed to flush during teardown.
-    this.goodbye();
+    // Last one out wipes the room: with no successor there is nothing to
+    // migrate to, so the relay node (identity tombstones, session
+    // checkpoint, everything) would otherwise linger forever.
+    const lastOut = this.isLastOut();
+    if (!lastOut) this.goodbye();
+    if (lastOut) this.wipeRoom();
     this.stopped = true;
     this.clearTimers_();
     this.teardownAll_();
@@ -188,6 +189,49 @@ export class Net {
         fetch(url, { method: 'POST', body, keepalive: true }).catch(() => {});
       }
     } catch {}
+  }
+
+  // True when no OTHER transport-live peer remains: once we leave, the room
+  // is dead and its relay node can be wiped. Join mode needs a completed
+  // join (shadow.you) — a client that never got a welcome knows nothing
+  // about the room and must not touch it.
+  isLastOut() {
+    if (!this.code) return false;
+    if (this.mode === 'host') return this.core ? !this.core.hasLiveOthers() : true;
+    if (this.mode !== 'join' || !this.shadow || this.shadow.you == null) return false;
+    const snap = this.shadow.snapshot();
+    // The host's roster entry carries no peerId (their transport address
+    // lives in hostPeerId), so liveness is checked on both channels.
+    const hostLive = this.hostPeerId != null && this.livePeers.has(this.hostPeerId);
+    const otherLive = snap.players.some((p) => p.id !== snap.selfId && p.peerId && this.livePeers.has(p.peerId));
+    return !hostLive && !otherLive;
+  }
+
+  // Delete the room's whole relay node. SDK write while the socket lives;
+  // unload-proof REST DELETE otherwise (pagehide path).
+  wipeRoom() {
+    if (!this.code) return;
+    try {
+      const mod = this.mod;
+      const db = this.db;
+      if (mod && db) {
+        mod.remove(mod.ref(db, `rooms/${this.code}`)).catch?.(() => {});
+        return;
+      }
+    } catch {}
+    try {
+      fetch(`${FIREBASE_CONFIG.databaseURL}/rooms/${this.code}.json`, { method: 'DELETE', keepalive: true }).catch?.(() => {});
+    } catch {}
+  }
+
+  // A join that no room answered (hello timeout): the code is abandoned —
+  // clear its persistent residue (identity tombstones, stale session
+  // checkpoint). Deliberately NOT peers/inbox: they self-clean via
+  // onDisconnect, and a stalled-but-alive host must not lose in-flight mail.
+  wipeResidue_() {
+    if (this.mode !== 'join' || !this.code) return;
+    this.store.remove('departed');
+    this.store.remove('session');
   }
 
   // The page came back from the back/forward cache: its relay session died
@@ -676,7 +720,11 @@ export class Net {
 
   armHelloTimeout_(failMessage) {
     this.timers.push(setTimeout(() => {
-      if (!this.stopped && !this.hostPeerId) this.fail_(failMessage);
+      if (!this.stopped && !this.hostPeerId) {
+        // No room ever answered: the code is abandoned — clear residue.
+        this.wipeResidue_();
+        this.fail_(failMessage);
+      }
     }, HELLO_TIMEOUT_MS));
   }
 

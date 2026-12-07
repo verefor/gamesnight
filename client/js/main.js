@@ -368,8 +368,18 @@ window.addEventListener('beforeunload', (e) => {
 // net.goodbye() files the bye through the unload-proof REST channel so the
 // host drops the player instantly instead of after the presence grace window.
 window.addEventListener('pagehide', () => {
-  if (net.mode === 'join' && !net.stopped) net.goodbye();
-  if (net.mode === 'host' && !net.stopped) net.checkpointHost();
+  if (net.stopped) return;
+  if (net.mode === 'join') {
+    // Last one out wipes the room; otherwise say goodbye so the host drops
+    // us instantly instead of after the presence grace window.
+    if (net.isLastOut()) net.wipeRoom();
+    else net.goodbye();
+  } else if (net.mode === 'host') {
+    // Migration checkpoint for whoever remains; a last-out host wipes
+    // instead (nothing to migrate to).
+    if (net.isLastOut()) net.wipeRoom();
+    else net.checkpointHost();
+  }
 });
 
 // Restored from the back/forward cache: the old relay session died with the

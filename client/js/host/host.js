@@ -426,6 +426,17 @@ class HostCore {
     }
   }
 
+  // Any joiner whose relay socket is still alive? Parked players (presence
+  // gone, grace window running) count as gone — their return path is a
+  // fresh join, and a wiped room simply fails that hello.
+  hasLiveOthers() {
+    for (const p of this.room.players.values()) {
+      if (p === this.self) continue;
+      if (p.peerId && !this.pendingDrop.has(p.peerId)) return true;
+    }
+    return false;
+  }
+
   drop_(player) {
     const had = this.room.remove(player.id);
     if (!had) return;

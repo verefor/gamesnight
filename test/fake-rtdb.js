@@ -43,8 +43,16 @@ export class FakeStore {
     else node[parts.at(-1)] = val;
   }
 
+  // Like the real RTDB: deleting a nonexistent path is a no-op and never
+  // recreates ancestors (empty parents stay pruned).
   remove(path) {
-    this.set(path, null);
+    const parts = path.split('/');
+    let node = this.data;
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (node == null || typeof node !== 'object' || node[parts[i]] == null) return;
+      node = node[parts[i]];
+    }
+    if (node != null && typeof node === 'object') delete node[parts.at(-1)];
   }
 
   // A change at `path` affects value listeners at that path and every

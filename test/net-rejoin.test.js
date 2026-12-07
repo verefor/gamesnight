@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
 import { Net } from '../client/js/net.js';
+import { HostShadow } from '../client/js/shadow.js';
 import { FakeStore, FakeClient } from './fake-rtdb.js';
 
 // Node 18: global webcrypto not enabled by default — newRoomCode needs it.
@@ -29,9 +30,16 @@ async function makeRoom() {
   const joinClient = new FakeClient(store);
   const hostMsgs = [];
   const joinMsgs = [];
+  // The joiner mirrors the room exactly like the app does (main.js applies
+  // every message to its shadow) — the last-out wipe decision reads it.
+  const joinShadow = new HostShadow();
   const host = new Net({ onMessage: (m) => hostMsgs.push(m), onStatus: () => {}, shadow: null });
   host.dbFactory_ = () => ({ mod: hostClient, db: hostClient });
-  const joiner = new Net({ onMessage: (m) => joinMsgs.push(m), onStatus: () => {}, shadow: null });
+  const joiner = new Net({
+    onMessage: (m) => { joinShadow.apply(m); joinMsgs.push(m); },
+    onStatus: () => {},
+    shadow: joinShadow,
+  });
   joiner.dbFactory_ = () => ({ mod: joinClient, db: joinClient });
 
   await host.host({ name: 'Ann', clientId: 'client-aaaaaaaaaaaa' });
@@ -227,6 +235,78 @@ test('goodbye files the bye through the unload-proof REST channel', async () => 
     } else {
       delete globalThis.navigator;
     }
+    net.hardClose_();
+  }
+});
+
+// ---------- last-one-out wipes the room node ----------
+
+test('close wipes the room node when the closer is the last one out', async () => {
+  // Host + one joiner; the joiner leaves first (no wipe — the room continues
+  // under the host, even while the leaver is parked), then the host leaves
+  // (last out — wipe).
+  const s = await makeRoom();
+  try {
+    s.joiner.close(); // host still live — room continues
+    await until(() => s.host.core.room.roster().length === 1);
+    assert.ok(s.store.get(`rooms/${s.host.code}`), 'room node still present');
+
+    s.host.close(); // no live others (the leaver is parked, i.e. gone)
+    assert.equal(s.store.get(`rooms/${s.host.code}`), null, 'room node wiped');
+  } finally {
+    s.host.close();
+    s.joiner.close();
+  }
+});
+
+test('close does not wipe while other peers are still live', async () => {
+  const s = await makeRoom();
+  try {
+    // Ann (host player) + Bob; a second joiner keeps the room alive when
+    // the host leaves; the last joiner out wipes it.
+    const second = new Net({ onMessage: () => {}, onStatus: () => {}, shadow: null });
+    second.dbFactory_ = () => ({ mod: s.joinClient, db: s.joinClient });
+    await second.join({ code: s.host.code, name: 'Cara', clientId: 'client-cccccccccccc' });
+    await until(() => s.store.get(`rooms/${s.host.code}/peers/client-cccccccccccc`));
+
+    s.host.close(); // joiners still live — no wipe
+    assert.ok(s.store.get(`rooms/${s.host.code}`), 'room survives the host leaving');
+
+    // Cara leaves (not last — Bob still there) — no wipe.
+    second.close();
+    await until(() => !s.store.get(`rooms/${s.host.code}/peers/client-cccccccccccc`));
+    assert.ok(s.store.get(`rooms/${s.host.code}`), 'room survives a non-last departure');
+
+    // Bob (the original joiner) is now the last one out. Wait until his
+    // transport view has settled (host gone, election started, Cara dropped)
+    // so the last-out decision sees the post-departure world.
+    await until(() => s.joiner.election !== null || s.joiner.hostPeerId === null);
+    await until(() => !s.joiner.livePeers.has('client-cccccccccccc'));
+    s.joiner.close();
+    assert.equal(s.store.get(`rooms/${s.host.code}`), null, 'last one out wiped the room');
+  } finally {
+    s.host.close();
+    s.joiner.close();
+  }
+});
+
+test('wipeResidue_ clears tombstones and stale session on a dead code', async () => {
+  const store = new FakeStore();
+  store.set('rooms/DEAD001/departed/client-x', { id: 'p1', name: 'X', wins: 0, ts: 1 });
+  store.set('rooms/DEAD001/session', { v: 1, game: 'uno', state: {}, quitVotes: [] });
+  const net = new Net({ onMessage: () => {}, onStatus: () => {}, shadow: null });
+  net.dbFactory_ = () => ({ mod: new FakeClient(store), db: new FakeClient(store) });
+  net.mod = net.dbFactory_().mod; // store writes need a live relay handle
+  net.db = net.mod;
+  net.mode = 'join';
+  net.stopped = false;
+  net.code = 'DEAD001';
+  try {
+    net.wipeResidue_();
+    assert.equal(store.get('rooms/DEAD001/departed'), null, 'tombstones cleared');
+    assert.equal(store.get('rooms/DEAD001/session'), null, 'stale session cleared');
+    assert.ok(store.get('rooms/DEAD001/peers') === null, 'peers untouched by residue wipe');
+  } finally {
     net.hardClose_();
   }
 });
