@@ -528,6 +528,9 @@ class Articulate {
       const letters = [...this.word].filter((ch) => /[A-Za-z]/.test(ch)).length;
       const revealCount = Math.min(this.settings.hints, Math.max(0, letters - 1));
       const left = revealCount - this.maskedRevealed.length;
+      // Spread the remaining hints over the remaining draw time (measured
+      // after rearm() so it matches the clock clients see).
+      const remaining = Math.max(0, (this.timer.deadline || Date.now()) - Date.now());
       for (let k = 1; k <= left; k++) {
         const h = setTimeout(() => {
           if (this.phase === 'drawing' && this.turnId === tid) this.revealHint();

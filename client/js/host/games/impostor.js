@@ -749,7 +749,6 @@ class Impostor {
     if (reason === 'time') this.addLog('Time ran out — the impostor gets away.');
     else if (reason === 'fled' && !impostorWon) this.addLog('The impostor fled — the crew wins by default.');
     else if (reason === 'split') this.addLog('The vote split — the impostor slips away.');
-    else if (reason === 'wrong') this.addLog(`The group accused ${this.name(this.accused ?? '')} — not the impostor.`);
     else if (impostorWon) this.addLog(`${this.name(this.impostor)} was caught but guessed the crew word (${this.crewWord}) — impostor wins!`);
     else if (guess) this.addLog(`${this.name(this.impostor)} guessed "${guess}" — wrong. The crew word was ${this.crewWord}.`);
     else this.addLog(`The impostor was caught. The crew word was ${this.crewWord}.`);

@@ -2,6 +2,27 @@
 // again to take the vote back. Game list comes from the host (`lobby` msg).
 import { el, pipsRow } from './games/shared.js';
 
+// Pure subtitle logic for the lobby, extracted so the node test suite can
+// cover it (render() is DOM-bound). Exported for testing.
+export function lobbySubtitle(votes, playersCount, games) {
+  const voteCount = Object.keys(votes).length;
+  if (voteCount < playersCount) {
+    return `Click a game to vote for it — ${voteCount}/${playersCount} voted. The round starts when everyone has voted.`;
+  }
+  const tally = {};
+  for (const v of Object.values(votes)) tally[v] = (tally[v] || 0) + 1;
+  const winnerId = Object.entries(tally).sort((a, b) => b[1] - a[1])[0]?.[0];
+  const winner = games.find((g) => g.id === winnerId);
+  if (!winner) return 'All votes in — starting…';
+  if (playersCount < winner.minPlayers) {
+    return `Everyone voted for ${winner.name}, but it needs at least ${winner.minPlayers} players.`;
+  }
+  if (playersCount > winner.maxPlayers) {
+    return `Everyone voted for ${winner.name}, but it only fits up to ${winner.maxPlayers} players.`;
+  }
+  return 'All votes in — starting…';
+}
+
 export class LobbyUi {
   // onVote(gameId) — fires on card click (toggle handled host-side).
   // colorOf/nameOf look up voter identity for the pips.
@@ -18,22 +39,8 @@ export class LobbyUi {
     wrap.appendChild(el('h2', 'lobby-title', 'What should we play?'));
 
     const votes = state.votes || {};
-    const voteCount = Object.keys(votes).length;
     const games = state.games || [];
-    let sub;
-    if (voteCount < playersCount) {
-      sub = `Click a game to vote for it — ${voteCount}/${playersCount} voted. The round starts when everyone has voted.`;
-    } else {
-      const tally = {};
-      for (const v of Object.values(votes)) tally[v] = (tally[v] || 0) + 1;
-      const winnerId = Object.entries(tally).sort((a, b) => b[1] - a[1])[0]?.[0];
-      const winner = games.find((g) => g.id === winnerId);
-      if (winner && playersCount < winner.minPlayers) {
-        sub = `Everyone voted for ${winner.name}, but it needs at least ${winner.minPlayers} players.`;
-      } else {
-        sub = 'All votes in — starting…';
-      }
-    }
+    const sub = lobbySubtitle(votes, playersCount, games);
     wrap.appendChild(el('p', 'lobby-sub', sub));
 
     // Group cards by category (host metas carry one); fallback bucket for

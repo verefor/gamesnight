@@ -708,3 +708,99 @@ test('uno over WS: lobby lists it, settings sync, ready gate, hands stay private
     await shutdown(s);
   }
 });
+
+// ---------- stale catch window regression ----------
+// The window is only valid while its owner holds exactly one card. Six Skips
+// drop p1 to one card (window opens), then p1 draws back to two — the old
+// code kept the window open and let p2 "catch" a two-card player.
+
+// Six red Skips + one red nine for p1; a blue hand for p2 (never playable on
+// red). The pile (fill=false) is hand-picked: p2's draws are never red, so
+// p2 can always pass.
+function skipDeck() {
+  const p1 = ['RS', 'RS', 'RS', 'RS', 'RS', 'RS', 'R9'];
+  const p2 = ['B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7'];
+  const rest = [
+    'G0', 'Y0', 'B0', 'G1', 'Y1', 'B1', 'G2', 'Y2', 'B2',
+    'G3', 'Y3', 'B3', 'G4', 'Y4', 'B4', 'G5', 'Y5', 'B5',
+    'G6', 'Y6',
+  ];
+  return { p1, p2, deck: dealDeck([p1, p2], 'R5', rest, false) };
+}
+
+function skipToWindow(s) {
+  ready(s, 'p1');
+  ready(s, 'p2');
+  for (let i = 0; i < 6; i++) play(s, 'p1', 'RS');
+  const v = s.view('p1');
+  assert.equal(seatOf(v, 'p1').cards, 1);
+  assert.equal(v.uno?.id, 'p1', 'the window is open at exactly one card');
+}
+
+test('uno: drawing back to 2 cards closes the catch window; the catch is rejected', () => {
+  const { deck } = skipDeck();
+  const s = makeSession([P('p1'), P('p2')], { deck, settings: { turnSeconds: 0 } }).s;
+  skipToWindow(s);
+
+  // The owner's next action: draw. Hand back to 2 — the window must close.
+  draw(s, 'p1');
+  assert.equal(s.view('p1').uno, null, 'no stale window in the view after the owner drew');
+  pass(s, 'p1'); // keeps the drawn card
+  assert.equal(s.view('p1').turn, 'p2', 'the pass seats the other player');
+
+  // p2 tries to catch a two-card player: rejected, no penalty, no log line.
+  const before = s.view('p1').log.length;
+  assert.equal(s.action(P('p2'), { action: 'catch', player: 'p1' }), false);
+  const v = s.view('p1');
+  assert.equal(seatOf(v, 'p1').cards, 2, 'no two-card penalty');
+  assert.equal(v.log.length, before, 'no catch log entry');
+});
+
+test('uno: a stale window (e.g. from a bad restore) cannot be caught and is not consumed', () => {
+  const { deck } = skipDeck();
+  const s = makeSession([P('p1'), P('p2')], { deck, settings: { turnSeconds: 0 } }).s;
+  skipToWindow(s);
+  draw(s, 'p1'); // window closed by the fix — force a stale one back in
+  s.uno = { id: 'p1', until: Date.now() + 60000 };
+  const before = s.view('p1').log.length;
+  assert.equal(s.action(P('p2'), { action: 'catch', player: 'p1' }), false, 'catch of a 2-card holder is invalid');
+  assert.equal(seatOf(s.view('p1'), 'p1').cards, 2);
+  assert.equal(s.view('p1').log.length, before, 'no penalty log');
+  assert.ok(s.uno, 'a rejected catch does not consume the window');
+  s.uno = null;
+});
+
+test('uno: the owner can re-open a fresh window by dropping to one card again', () => {
+  const { deck } = skipDeck();
+  const s = makeSession([P('p1'), P('p2')], { deck, settings: { turnSeconds: 0 } }).s;
+  skipToWindow(s);
+  draw(s, 'p1'); // window closes (hand = 2: R9 + G0)
+  pass(s, 'p1'); // keeps G0, turn -> p2
+  draw(s, 'p2');
+  pass(s, 'p2'); // keeps Y0, turn -> p1
+  assert.equal(s.view('p1').uno, null);
+  play(s, 'p1', 'R9'); // hand back to exactly one card -> fresh window
+  const v = s.view('p1');
+  assert.equal(v.uno?.id, 'p1', 'a fresh window opened');
+});
+
+test('uno: AFK auto-draw also closes the stale window', async () => {
+  // p1's leftover card is unplayable (green on red), so the turn timer draws
+  // for them instead of playing.
+  const p1 = ['RS', 'RS', 'RS', 'RS', 'RS', 'RS', 'G9'];
+  const p2 = ['B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7'];
+  const deck = dealDeck([p1, p2], 'R5', ['G0', 'Y0', 'B0', 'G1', 'Y1', 'B1'], false);
+  const s = makeSession([P('p1'), P('p2')], {
+    deck,
+    settings: { turnSeconds: 1 },
+    rng: () => 0,
+  }).s;
+  ready(s, 'p1');
+  ready(s, 'p2');
+  for (let i = 0; i < 6; i++) play(s, 'p1', 'RS');
+  assert.equal(s.view('p1').uno?.id, 'p1');
+  // The turn timer fires for p1 and draws — the window must close.
+  await until(() => s.view('p1').uno === null, 10000);
+  assert.equal(seatOf(s.view('p1'), 'p1').cards, 2);
+  assert.equal(s.action(P('p2'), { action: 'catch', player: 'p1' }), false, 'no catch after the AFK draw');
+});

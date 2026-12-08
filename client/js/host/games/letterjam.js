@@ -399,7 +399,7 @@ class LetterJam {
     const giver = [...this.proposals.entries()].find(([, p]) => p.id === winner)?.[0];
     const proposal = giver ? this.proposals.get(giver) : null;
     this.proposals.clear();
-    if (!proposal || !giver) return this.nextRound();
+    if (!proposal || !giver) return this.endRound(); // proposal vanished between casting and resolution
     // Tokens: red allowance first, green afterwards (the official order).
     let token;
     if (this.redAllowance(giver) > 0) {
@@ -409,7 +409,7 @@ class LetterJam {
       this.greensAvailable -= 1;
       token = 'green';
     } else {
-      return this.nextRound(); // unreachable via proposalError, but stay safe
+      return this.endRound(); // token economy drained mid-round — endRound decides continue vs final reveal
     }
     this.giveClue(giver, proposal.sources, token);
   }

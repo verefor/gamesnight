@@ -401,6 +401,7 @@ class Uno {
         this.addLog(`${this.name(id)} draws — the deck is dry.`);
       }
     }
+    this.closeUnoWindowIfStale(id); // hand may have left the 1-card window
     this.armTimer(); // fresh window: play the drawn card or keep it
   }
 
@@ -416,6 +417,7 @@ class Uno {
     if (this.drawn) {
       this.addLog(`${this.name(player.id)} keeps the card they drew.`);
       this.seatTurn(this.seatAfter(this.turnIdx, 1));
+      this.closeUnoWindowIfStale(player.id);
       this.unoPassed(player.id);
       return true;
     }
@@ -429,11 +431,13 @@ class Uno {
       this.drawn = c;
       this.addLog(`${this.name(player.id)} draws a card.`);
       this.armTimer();
+      this.closeUnoWindowIfStale(player.id);
       this.unoPassed(player.id);
       return true;
     }
     this.addLog(`${this.name(player.id)} passes.`);
     this.seatTurn(this.seatAfter(this.turnIdx, 1));
+    this.closeUnoWindowIfStale(player.id);
     this.unoPassed(player.id);
     return true;
   }
@@ -469,6 +473,16 @@ class Uno {
     );
   }
 
+  // The window is only meaningful while its owner holds exactly one card.
+  // Drawing or passing back up to 2+ cards must close it (the owner can
+  // re-open a fresh window by dropping to one card again).
+  closeUnoWindowIfStale(id) {
+    if (!this.uno || this.uno.id !== id) return;
+    if ((this.hands.get(id) ?? []).length === 1) return;
+    this.uno = null;
+    this.unoTimer.clear();
+  }
+
   unoExpired(id) {
     if (!this.uno || this.uno.id !== id) return;
     this.uno = null;
@@ -494,6 +508,9 @@ class Uno {
     if (this.phase !== 'play' || !this.uno) return false;
     const target = msg.player;
     if (target !== this.uno.id || target === player.id) return false;
+    // The catch is only valid while the target actually holds one card —
+    // reject stale windows without consuming them.
+    if ((this.hands.get(target) ?? []).length !== 1) return false;
     this.uno = null;
     this.unoTimer.clear();
     for (let i = 0; i < 2; i++) this.giveCard(target);

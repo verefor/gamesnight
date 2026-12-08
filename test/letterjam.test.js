@@ -569,3 +569,45 @@ test('letterjam: a full game through the host harness', async () => {
 
   await shutdown();
 });
+
+// ---------- resolveVotes() regression: the two formerly-crashing paths ----------
+// resolveVotes() used to call this.nextRound(), a method that does not exist
+// (the class defines endRound()). Both paths are unreachable via the normal
+// flow today, but must degrade gracefully instead of throwing.
+
+test('resolveVotes: votes on a vanished proposal skip the round instead of crashing', () => {
+  const { s } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0 });
+  readyAll(s, ['p1', 'p2', 'p3']);
+  assert.equal(s.phase, 'clue');
+  assert.equal(s.round, 1);
+  // Contrive the stale-proposal branch: unanimous votes reference a proposal
+  // id that no longer exists (the author left / replaced it between casting
+  // and resolution).
+  s.votes.set('p1', 99);
+  s.votes.set('p2', 99);
+  s.votes.set('p3', 99);
+  assert.doesNotThrow(() => s.resolveVotes(), 'resolveVotes must not throw');
+  assert.equal(s.phase, 'clue', 'back to the clue phase');
+  assert.equal(s.round, 2, 'the round advanced (same outcome as a skip vote)');
+  assert.deepEqual([...s.votes.values()], [], 'votes were consumed');
+});
+
+test('resolveVotes: token economy drained mid-round goes to the final reveal', () => {
+  const { s } = makeSession([P('p1'), P('p2')], { rng: () => 0 });
+  readyAll(s, ['p1', 'p2']);
+  assert.equal(s.phase, 'clue');
+  // A live proposal with unanimous votes...
+  assert.equal(s.action(P('p1'), { action: 'propose', sources: [{ s: s.stand.get('p2') }, { s: 2 }] }), true);
+  const proposalId = s.view('p1').proposals.find((p) => p.mine).id;
+  for (const id of ['p1', 'p2']) {
+    assert.equal(s.action(P(id), { action: 'vote', choice: proposalId }), true);
+  }
+  // ...then the tokens vanish between propose and resolve: every player's
+  // red allowance is spent, no green is available, and the center greens are
+  // already unlocked (nothing left to grant).
+  for (const id of s.order) s.given.set(id, 99);
+  s.greensAvailable = 0;
+  s.centerUnlocked = true;
+  assert.doesNotThrow(() => s.resolveVotes(), 'resolveVotes must not throw');
+  assert.equal(s.phase, 'final', 'the clue tokens are gone — time to spell');
+});

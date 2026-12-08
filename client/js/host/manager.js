@@ -187,7 +187,14 @@ export class GameManager {
       // State (settings included) came from the snapshot — just bring back
       // the in-flight quit vote and re-arm the session's timers.
       this.quitVotes = new Map(restore.quitVotes ?? []);
-      this.session.resume?.();
+      try {
+        this.session.resume?.();
+      } catch (err) {
+        // A game whose resume() fails still migrates — timers stay disarmed
+        // and the session continues without them (turn timers re-arm on the
+        // next state change; rounds without timers are unaffected).
+        console.error('[gamesnight] session resume failed after migration:', err);
+      }
     } else {
       // Rematch (or a re-vote for the same game): restore the settings the
       // table used last time. Replayed through the session's own setSettings

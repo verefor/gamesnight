@@ -76,3 +76,28 @@ test('SlidingWindow limits within window and lets it slide', () => {
   assert.equal(w.tryTake(1002), true);
   assert.equal(w.tryTake(1003), false); // 1000,1001,1002 all in window
 });
+
+test('GameTimer: deadline is 0 whenever no handle is armed', async () => {
+  const { GameTimer } = await import('../client/js/host/games/shared.js');
+  const t = new GameTimer();
+  assert.equal(t.deadline, 0);
+  t.arm(50, () => true, () => {});
+  assert.ok(t.deadline > 0, 'arm() sets a deadline');
+  assert.ok(t.handle);
+  t.clear();
+  assert.equal(t.deadline, 0, 'clear() resets the deadline — it means "armed", not "was armed"');
+  assert.equal(t.handle, null);
+  // arm(ms <= 0) is the "timer off" case: nothing armed, deadline 0.
+  t.arm(0, () => true, () => {});
+  assert.equal(t.deadline, 0);
+  // rearm() re-arms from a restored snapshot deadline and keeps it readable.
+  t.deadline = Date.now() + 50;
+  assert.equal(t.rearm(() => true, () => {}), true);
+  assert.ok(t.deadline > 0);
+  assert.ok(t.handle);
+  t.clear();
+  // rearm() with no deadline refuses (and does not arm).
+  assert.equal(t.rearm(() => true, () => {}), false);
+  assert.equal(t.handle, null);
+  await new Promise((r) => setTimeout(r, 10));
+});

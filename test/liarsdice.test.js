@@ -224,10 +224,40 @@ test('liarsdice: losing your last die ends the game, last dice standing wins', a
   }, 5000);
   assert.equal(ended(), true);
   assert.deepEqual(v.winners, ['p2']);
+  // The elimination is announced exactly once — activeIds() excludes zero-dice
+  // players, so the old loop over activeIds() never fired the line at all.
+  const outLines = s.log.filter((l) => l.includes('is out of dice.'));
+  assert.equal(outLines.length, 1, 'the elimination is announced once');
+  assert.match(outLines[0], /P1 is out of dice\./);
   assert.equal(v.standings.find((e) => e.id === 'p1').chips, 0);
   assert.equal(v.standings.find((e) => e.id === 'p1').place, 2);
   assert.equal(v.standings.find((e) => e.id === 'p2').chips, 1);
   assert.equal(v.standings.find((e) => e.id === 'p2').place, 1);
+});
+
+test('liarsdice: elimination is not re-announced on later reveals', async () => {
+  // Three players, one die each: p1 busts in round 1; rounds 2 and 3 must not
+  // repeat the announcement.
+  const { s } = makeSession([P('p1'), P('p2'), P('p3')], {
+    rng: () => 0,
+    settings: { diceCount: 1, onesWild: false, turnSeconds: 0 },
+    revealMs: 40,
+  });
+  ready(s, 'p1');
+  ready(s, 'p2');
+  ready(s, 'p3');
+  // Round 1: p1 bids 3x6 (bluff), p2 challenges, p1 busts out.
+  bid(s, 'p1', 3, 6);
+  challenge(s, 'p2');
+  await until(() => s.view('p1').phase === 'play', 5000);
+  assert.equal(s.log.filter((l) => l.includes('is out of dice.')).length, 1);
+  // Round 2: p2 bids 2x6 (bluff), p3 challenges, p2 busts out -> game over.
+  bid(s, 'p2', 2, 6);
+  challenge(s, 'p3');
+  const v = await until(() => (s.view('p1').phase === 'over' ? s.view('p1') : null), 5000);
+  const outLines = s.log.filter((l) => l.includes('is out of dice.'));
+  assert.equal(outLines.length, 2, 'P2 announced once, P1 never repeated');
+  assert.deepEqual(v.winners, ['p3']);
 });
 
 test('liarsdice: turn timer auto-opens a bid for AFK players', async () => {

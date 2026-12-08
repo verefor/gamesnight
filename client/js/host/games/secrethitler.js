@@ -751,19 +751,20 @@ class SecretHitler {
   // Re-arm the phase timer a migration froze. The turn timer guards switch
   // on phase/step — exactly what armTurnTimer's callers guarded.
   resume() {
-    if (!this.turnTimer.deadline) return;
-    if (this.phase === 'election') {
+    if (this.phase === 'election' && this.turnTimer.deadline) {
       this.turnTimer.rearm(() => this.phase === 'election', () => this.nominateTimeout());
-    } else if (this.phase === 'legislate' && this.step === 'president') {
+    } else if (this.phase === 'vote' && this.voteTimer.deadline) {
+      this.voteTimer.rearm(() => this.phase === 'vote', () => this.resolveVote());
+    } else if (this.phase === 'legislate' && this.step === 'president' && this.turnTimer.deadline) {
       this.turnTimer.rearm(() => this.phase === 'legislate' && this.step === 'president',
         () => { this.addLog('The President hesitated — a policy was discarded for them.'); this.resolveDiscard(this.presHand[0]); });
     } else if (this.phase === 'legislate' && this.step === 'chancellor') {
       this.turnTimer.rearm(() => this.phase === 'legislate' && this.step === 'chancellor',
         () => { this.addLog('The Chancellor hesitated — a policy was enacted for them.'); this.resolveEnact(this.chanHand[0]); });
-    } else if (this.phase === 'legislate' && this.step === 'vetoAnswer') {
+    } else if (this.phase === 'legislate' && this.step === 'vetoAnswer' && this.turnTimer.deadline) {
       this.turnTimer.rearm(() => this.phase === 'legislate' && this.step === 'vetoAnswer',
         () => { this.addLog('The President did not answer — the veto is refused.'); this.resolveVetoAnswer(false); });
-    } else if (this.phase === 'action') {
+    } else if (this.phase === 'action' && this.turnTimer.deadline) {
       this.turnTimer.rearm(() => this.phase === 'action', () => this.powerTimeout());
     }
   }

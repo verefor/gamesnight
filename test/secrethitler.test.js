@@ -736,3 +736,71 @@ test('secrethitler over WS: lobby meta, full game to a result', async () => {
     await shutdown(s);
   }
 });
+
+// ---------- migration: the ballot timer survives a host hand-off ----------
+
+// Drive a game into the vote phase and return { s, ids }.
+function votePhase({ voteSeconds = 90 } = {}) {
+  const ids = ['p1', 'p2', 'p3', 'p4', 'p5'];
+  const h = makeSession(ids.map(P), { rng: () => 0, voteSeconds });
+  readyAll(h.s, ids);
+  assert.equal(h.s.view('p1').phase, 'election');
+  const pres = h.s.view('p1').presidentId;
+  const candidate = h.s.view(pres).eligible[0];
+  act(h.s, pres, 'nominate', { target: candidate });
+  assert.equal(h.s.view('p1').phase, 'vote');
+  return { ...h, ids };
+}
+
+// Fresh session from a snapshot, the hand-off path (restoreSession + resume).
+function restoreFrom(snap, extra = {}) {
+  const players = ['p1', 'p2', 'p3', 'p4', 'p5'].map((id) => ({ id, name: id.toUpperCase(), color: '#ffffff' }));
+  const s2 = createSH({
+    players: () => players,
+    sendTo: () => {},
+    broadcast: () => {},
+    sendViews: () => {},
+    end: () => {},
+    abort: () => {},
+    restore: { v: 1, game: 'secrethitler', state: snap, quitVotes: [] },
+    ...extra,
+  });
+  return s2;
+}
+
+test('secrethitler migration: mid-vote hand-off re-arms the ballot timer', () => {
+  const { s, voteSeconds } = votePhase();
+  const snap = s.snapshot();
+  const s2 = restoreFrom(snap, { voteSeconds });
+  assert.equal(s2.phase, 'vote', 'vote phase restored');
+  s2.resume();
+  assert.ok(s2.voteTimer.handle, 'the ballot clock is armed again');
+  assert.ok(Math.abs(s2.voteTimer.deadline - s.voteTimer.deadline) < 1000, 'deadline preserved across the migration');
+  assert.equal(s2.turnTimer.deadline, 0, 'the cleared turn timer no longer carries a stale deadline');
+  s.voteTimer.clear();
+  s2.voteTimer.clear();
+});
+
+test('secrethitler migration: a ballot that expired mid-migration resolves immediately', async () => {
+  const { s, voteSeconds } = votePhase();
+  const snap = s.snapshot();
+  const s2 = restoreFrom(snap, { voteSeconds });
+  s2.voteTimer.deadline = Date.now() - 1000; // expired while the host was gone
+  assert.doesNotThrow(() => s2.resume());
+  await until(() => (s2.phase !== 'vote' ? s2.phase : null));
+  assert.notEqual(s2.phase, 'vote', 'silence counted Nein — the election resolved');
+  s.voteTimer.clear();
+  s2.turnTimer.clear();
+  s2.voteTimer.clear();
+});
+
+test('secrethitler migration: timer-less vote (voteSeconds 0) stays timer-less', () => {
+  const { s } = votePhase({ voteSeconds: 0 });
+  assert.equal(s.voteTimer.deadline, 0);
+  const snap = s.snapshot();
+  const s2 = restoreFrom(snap, { voteSeconds: 0 });
+  s2.resume();
+  assert.equal(s2.phase, 'vote');
+  assert.equal(s2.voteTimer.handle, null, 'no timer before or after migration');
+  assert.equal(s2.voteTimer.deadline, 0);
+});

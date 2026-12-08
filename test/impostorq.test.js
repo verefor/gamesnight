@@ -304,6 +304,12 @@ test('impostorq: wrong guess, give up, wrong vote and split vote - impostor-frie
     assert.equal(v.result.impostorWon, true);
     assert.equal(v.result.reason, 'wrong');
     assert.deepEqual(v.result.winners, [imp]);
+    // The accusation line names the actual accused, exactly once — the old
+    // finish() duplicate rendered `this.accused ?? ''` as "Someone".
+    const accusation = v.log.filter((l) => l.includes('— not the impostor.'));
+    assert.equal(accusation.length, 1, 'exactly one accusation line');
+    assert.match(accusation[0], new RegExp(`The group accused ${others[0].toUpperCase()} — not the impostor\\.`));
+    assert.ok(v.log.every((l) => !/accused Someone/.test(l)), 'no "accused Someone" placeholder line');
   }
   // Split vote → the impostor slips away.
   {

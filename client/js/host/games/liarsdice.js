@@ -137,6 +137,7 @@ class LiarsDice {
     const roster = this.ctx.players();
     this.order = roster.map((p) => p.id);
     this.done = new Set();
+    this.outAnnounced = new Set(); // eliminations already logged
     this.counts = new Map();
     this.dice = new Map();
     this.reveal = null;
@@ -284,9 +285,16 @@ class LiarsDice {
 
   afterReveal() {
     if (this.roomEmpty()) return;
-    // Anyone who just ran out of dice is out.
-    for (const id of this.activeIds()) {
-      if ((this.counts.get(id) ?? 0) <= 0) this.addLog(`${this.name(id)} is out of dice.`);
+    // Anyone who just ran out of dice is out. (activeIds() excludes zero-dice
+    // players, so iterate the seating order; leavers were announced by
+    // playerLeft and are already `done`. Zero-dice players stay in `order`,
+    // so track announced ids — exactly one log line per elimination.)
+    for (const id of this.order) {
+      if (this.done.has(id) || this.outAnnounced.has(id)) continue;
+      if ((this.counts.get(id) ?? 0) <= 0) {
+        this.outAnnounced.add(id);
+        this.addLog(`${this.name(id)} is out of dice.`);
+      }
     }
     const active = this.activeIds();
     if (active.length <= 1) return this.endGame(active);

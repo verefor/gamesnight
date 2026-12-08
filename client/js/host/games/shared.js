@@ -80,6 +80,7 @@ export class GameTimer {
   clear() {
     if (this.handle) clearTimeout(this.handle);
     this.handle = null;
+    this.deadline = 0; // deadline must mean "a timer is armed", not "was armed at some point"
   }
 
   // Re-arm from a restored snapshot's deadline. The original arm() closures
@@ -89,8 +90,10 @@ export class GameTimer {
   // mid-migration must still resolve the phase it belongs to, or the game
   // stalls forever (an AFK turn, a round clock that never runs out).
   rearm(samePhase, fn) {
+    const deadline = this.deadline; // capture before clear() resets it
     this.clear();
-    if (!(this.deadline > 0) || typeof fn !== 'function') return false;
+    if (!(deadline > 0) || typeof fn !== 'function') return false;
+    this.deadline = deadline;
     this.handle = setTimeout(() => {
       this.handle = null;
       if (samePhase()) fn();
