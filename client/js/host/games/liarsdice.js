@@ -388,11 +388,11 @@ class LiarsDice {
   // live die is public (that's the point).
   // Re-arm the timers a migration froze (turn decision, reveal pause).
   resume() {
-    if (this.phase === 'play' && this.timer.deadline > Date.now()) {
+    if (this.phase === 'play' && this.timer.deadline) {
       const id = this.turn;
       this.timer.rearm(() => this.phase === 'play' && this.turn === id, () => this.turnExpired());
     }
-    if (this.phase === 'reveal' && this.revealTimer.deadline > Date.now()) {
+    if (this.phase === 'reveal' && this.revealTimer.deadline) {
       this.revealTimer.rearm(() => this.phase === 'reveal', () => this.afterReveal());
     }
   }

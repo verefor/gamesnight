@@ -503,7 +503,7 @@ class Blackjack {
   // they hold a seat this round.
   // Re-arm the decision/round timers a migration froze (see armDeadline).
   resume() {
-    if (!(this.timer.deadline > Date.now())) return;
+    if (!this.timer.deadline) return;
     if (this.phase === 'bet') this.timer.rearm(() => this.phase === 'bet', () => this.betExpired());
     else if (this.phase === 'play') this.timer.rearm(() => this.phase === 'play', () => this.turnExpired());
     else if (this.phase === 'roundEnd') this.timer.rearm(() => this.phase === 'roundEnd', () => this.afterRound());

@@ -825,12 +825,12 @@ class Impostor {
   // one until the round is over. Spectators (mid-round joiners) get no word.
   // Re-arm the timers a migration froze (clue window, round clock, guess).
   resume() {
-    if (this.phase === 'clues' && this.clueTimer.deadline > Date.now()) {
+    if (this.phase === 'clues' && this.clueTimer.deadline) {
       this.clueTimer.rearm(() => this.phase === 'clues', () => {
         this.allCluesIn();
         this.ctx.sendViews();
       });
-    } else if (this.phase === 'turns' && this.clueTimer.deadline > Date.now()) {
+    } else if (this.phase === 'turns' && this.clueTimer.deadline) {
       const id = this.clueTurn;
       this.clueTimer.rearm(() => this.phase === 'turns' && this.clueTurn === id, () => {
         this.missed.add(id);
@@ -839,13 +839,13 @@ class Impostor {
         this.ctx.sendViews();
       });
     }
-    if (['clues', 'turns', 'play', 'vote'].includes(this.phase) && this.roundTimer.deadline > Date.now()) {
+    if (['clues', 'turns', 'play', 'vote'].includes(this.phase) && this.roundTimer.deadline) {
       this.roundTimer.rearm(
         () => ['clues', 'turns', 'play', 'vote'].includes(this.phase),
         () => this.finish({ impostorWon: true, impostorCaught: false, reason: 'time' }),
       );
     }
-    if (this.phase === 'guess' && this.guessTimer.deadline > Date.now()) {
+    if (this.phase === 'guess' && this.guessTimer.deadline) {
       this.guessTimer.rearm(() => this.phase === 'guess', () => {
         this.addLog('The impostor ran out of time.');
         this.finish({ impostorWon: false, impostorCaught: true, reason: 'caught-wrong' });

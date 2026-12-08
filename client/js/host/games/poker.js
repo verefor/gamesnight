@@ -654,7 +654,7 @@ class Poker {
   // (and showdown reveals) are sent unmasked — everyone else sees [null, null].
   // Re-arm the betting clock / hand intermission a migration froze.
   resume() {
-    if (!(this.timer.deadline > Date.now())) return;
+    if (!this.timer.deadline) return;
     if (this.phase === 'betting') {
       const street = this.street;
       const actor = this.actor;

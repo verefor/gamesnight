@@ -516,8 +516,8 @@ class Articulate {
   // snapshot; guards are phase-based, so stale arms refuse to fire.
   resume() {
     if (!this.timer.deadline) return;
-    const remaining = this.timer.deadline - Date.now();
-    if (remaining <= 0) return;
+    // An expired deadline still fires (delay 0, phase-guarded): a round that
+    // ran out mid-migration must not stall forever.
     if (this.phase === 'choosing') {
       this.timer.rearm(() => this.phase === 'choosing',
         () => this.actionPickWord({ id: this.drawerId, name: '' }, { word: this.choices[0] }));

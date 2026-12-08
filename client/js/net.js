@@ -282,7 +282,15 @@ export class Net {
       return;
     }
     if (asHost) {
-      await this.startCore_({ name, clientId });
+      // Boot failure (word-list load, relay hiccup) must tear the half-open
+      // session down — presence is already published, and a zombie relay
+      // session would linger with no core behind it.
+      try {
+        await this.startCore_({ name, clientId });
+      } catch (err) {
+        this.fail_(err?.message || 'Could not start the room.');
+        return;
+      }
     } else {
       this.sendHelloRelay_();
       this.armLiveness_();

@@ -458,11 +458,11 @@ class Mafia {
   // the round is over. Spectators (mid-game joiners) see the public state.
   // Re-arm the phase timer a migration froze (night, discussion, vote).
   resume() {
-    if (this.phase === 'night' && this.nightTimer.deadline > Date.now()) {
+    if (this.phase === 'night' && this.nightTimer.deadline) {
       this.nightTimer.rearm(() => this.phase === 'night', () => this.resolveNight());
-    } else if (this.phase === 'day' && this.discussTimer.deadline > Date.now()) {
+    } else if (this.phase === 'day' && this.discussTimer.deadline) {
       this.discussTimer.rearm(() => this.phase === 'day', () => this.startVote());
-    } else if (this.phase === 'vote' && this.voteTimer.deadline > Date.now()) {
+    } else if (this.phase === 'vote' && this.voteTimer.deadline) {
       this.voteTimer.rearm(() => this.phase === 'vote', () => this.resolveVote());
     }
   }

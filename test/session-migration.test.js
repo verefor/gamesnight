@@ -225,3 +225,50 @@ test('dropped player ghost inbox is cleaned from the relay', async () => {
   s.core.peerLeft(b.peerId);
   assert.equal(s.store.get(`inbox/${b.peerId}`), null, 'ghost inbox removed');
 });
+
+// ---------- regression: deadlines that expired mid-migration must still fire ----------
+
+test('GameTimer.rearm: a deadline that expired during migration fires immediately (phase-guarded)', async () => {
+  let fired = 0;
+  let phase = 'play';
+  const t = new GameTimer();
+  t.deadline = Date.now() - 5; // expired while the old host was still up
+  assert.equal(t.rearm(() => phase === 'play', () => fired++), true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fired, 1, 'expired deadline fires once, immediately');
+
+  // A timer whose phase moved on while the host was away is a no-op.
+  phase = 'over';
+  const t2 = new GameTimer();
+  t2.deadline = Date.now() - 5;
+  t2.rearm(() => phase === 'play', () => fired++);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fired, 1, 'samePhase guard still applies');
+});
+
+test('boggle: round clock that ran out during a hand-off ends the round on resume', async () => {
+  const roster = [
+    { id: 'p1', name: 'Ann', color: '#111111' },
+    { id: 'p2', name: 'Bob', color: '#222222' },
+  ];
+  let ended = false;
+  const ctx = {
+    players: () => roster,
+    sendTo: () => {},
+    broadcast: () => {},
+    sendViews: () => {},
+    end: () => { ended = true; },
+    abort: () => {},
+  };
+  const s1 = GAMES.get('boggle').create(ctx);
+  s1.start();
+  const snap = s1.snapshot();
+  // Simulate a slow hand-off: the deadline expired before the successor
+  // restored the session.
+  snap.timer = { __gt: Date.now() - 5 };
+  const s2 = GAMES.get('boggle').create({ ...ctx, restore: { v: 1, game: 'boggle', state: snap, quitVotes: [] } });
+  s2.resume();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(s2.phase, 'over', 'the round finished instead of stalling');
+  assert.equal(ended, true, 'ctx.end() fired — the results screen takes over');
+});

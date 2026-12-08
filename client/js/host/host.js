@@ -280,6 +280,7 @@ class HostCore {
     // everyone else's display update. Failures count toward eviction.
     const measurements = [...this.room.players.values()].map(async (p) => {
       if (p === this.self) return [p.id, 0];
+      if (!p.peerId) return [p.id, null]; // never ping the broadcast address
       try {
         const ms = Math.round(await this.pingPeer(p.peerId));
         p.missedPings = 0;
@@ -299,7 +300,10 @@ class HostCore {
     for (const m of await Promise.all(measurements)) {
       if (m) pings[m[0]] = m[1];
     }
-    this.room.broadcast({ t: 'pings', pings });
+    // hostId rides along so joiners' shadows always know who the host is —
+    // a hand-off must move the star AND the election's oldHostId even if a
+    // leave broadcast was missed (see shadow.js).
+    this.room.broadcast({ t: 'pings', pings, hostId: this.self?.id ?? null });
   }
 
   // ---------- internals ----------

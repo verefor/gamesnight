@@ -428,7 +428,7 @@ class GoFish {
   // laid books are public and go out face up, as does the last drawn card.
   // Re-arm the turn timer a migration froze.
   resume() {
-    if (this.phase === 'play' && this.timer.deadline > Date.now()) {
+    if (this.phase === 'play' && this.timer.deadline) {
       const id = this.turn;
       this.timer.rearm(() => this.phase === 'play' && this.turn === id, () => this.turnExpired());
     }

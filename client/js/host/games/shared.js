@@ -85,14 +85,16 @@ export class GameTimer {
   // Re-arm from a restored snapshot's deadline. The original arm() closures
   // died with the departed host's tab, so the game supplies fresh ones —
   // conditions are phase-based, so a timer whose moment passed while the
-  // host was gone fires immediately (or is refused by the guard).
+  // host was gone fires immediately (delay 0): a deadline that expired
+  // mid-migration must still resolve the phase it belongs to, or the game
+  // stalls forever (an AFK turn, a round clock that never runs out).
   rearm(samePhase, fn) {
     this.clear();
-    if (!(this.deadline > Date.now()) || typeof fn !== 'function') return false;
+    if (!(this.deadline > 0) || typeof fn !== 'function') return false;
     this.handle = setTimeout(() => {
       this.handle = null;
       if (samePhase()) fn();
-    }, this.deadline - Date.now());
+    }, Math.max(0, this.deadline - Date.now()));
     this.handle.unref?.();
     return true;
   }

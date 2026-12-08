@@ -481,12 +481,12 @@ class Codenames {
   // is public. Spectators see the guesser's board.
   // Re-arm whichever phase timer a migration froze.
   resume() {
-    if (this.phase === 'clue' && this.clueTimer.deadline > Date.now()) {
+    if (this.phase === 'clue' && this.clueTimer.deadline) {
       this.clueTimer.rearm(() => this.phase === 'clue', () => {
         this.addLog(`${this.name(this.spymaster.get(this.activeTeam))} ran out of time — the turn passes.`);
         this.endTurn('timeout');
       });
-    } else if (this.phase === 'guess' && this.guessTimer.deadline > Date.now()) {
+    } else if (this.phase === 'guess' && this.guessTimer.deadline) {
       this.guessTimer.rearm(() => this.phase === 'guess', () => {
         this.addLog(`${this.activeTeam === 'red' ? '🔴 Red' : '🔵 Blue'} ran out of time — the turn passes.`);
         this.endTurn('timeout');

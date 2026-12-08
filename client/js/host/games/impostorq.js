@@ -487,7 +487,7 @@ class ImpostorQ {
   // one until the round is over. Spectators (mid-round joiners) get no word.
   // Re-arm the timers a migration froze (question turn, round clock, guess).
   resume() {
-    if (this.phase === 'questions' && this.turnTimer.deadline > Date.now()) {
+    if (this.phase === 'questions' && this.turnTimer.deadline) {
       const id = this.askTurn;
       this.turnTimer.rearm(() => this.phase === 'questions' && this.askTurn === id, () => {
         if (this.answering) {
@@ -499,13 +499,13 @@ class ImpostorQ {
         this.ctx.sendViews();
       });
     }
-    if (['questions', 'vote'].includes(this.phase) && this.roundTimer.deadline > Date.now()) {
+    if (['questions', 'vote'].includes(this.phase) && this.roundTimer.deadline) {
       this.roundTimer.rearm(
         () => ['questions', 'vote'].includes(this.phase),
         () => this.finish({ impostorWon: true, impostorCaught: false, reason: 'time' }),
       );
     }
-    if (this.phase === 'guess' && this.guessTimer.deadline > Date.now()) {
+    if (this.phase === 'guess' && this.guessTimer.deadline) {
       this.guessTimer.rearm(() => this.phase === 'guess', () => {
         this.addLog('The impostor ran out of time.');
         this.finish({ impostorWon: false, impostorCaught: true, reason: 'caught-wrong' });

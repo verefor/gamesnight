@@ -501,7 +501,7 @@ class Scattergories {
 
   // Re-arm the answer clock a migration froze.
   resume() {
-    if (this.phase === 'play' && this.timer.deadline > Date.now()) {
+    if (this.phase === 'play' && this.timer.deadline) {
       this.timer.rearm(() => this.phase === 'play', () => this.endRound());
     }
   }

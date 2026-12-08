@@ -15,6 +15,13 @@ const MIME = {
   '.json': 'application/json',
   '.txt': 'text/plain; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
 };
 
 http.createServer((req, res) => {
@@ -27,7 +34,9 @@ http.createServer((req, res) => {
   }
   if (p === '/') p = '/index.html';
   const file = path.normalize(path.join(ROOT, p));
-  if (!file.startsWith(ROOT)) {
+  // Exact-prefix check: a bare startsWith(ROOT) would also admit siblings
+  // whose name merely begins with "client" (…/client-other/…).
+  if (file !== ROOT && !file.startsWith(ROOT + path.sep)) {
     res.writeHead(403).end();
     return;
   }

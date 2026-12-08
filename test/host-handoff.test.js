@@ -279,3 +279,66 @@ test('adoption parks the old host identity: refreshing host reattaches with id, 
     // loopback core: nothing to tear down
   }
 });
+
+// ---------- regression: hostId must survive the hand-off (second hand-off) ----------
+
+test('HostShadow: the hand-off leave broadcast moves hostId to the successor', () => {
+  const s = new HostShadow();
+  s.apply({ t: 'welcome', you: 'p3', hostId: 'p1', players: [
+    { id: 'p1', name: 'Ann', color: '#111111', peerId: 'pa' },
+    { id: 'p2', name: 'Bob', color: '#222222', peerId: 'pb' },
+    { id: 'p3', name: 'Cara', color: '#333333', peerId: 'pc' },
+  ], chat: [] });
+  // Bob (p2) adopts and broadcasts the hand-off leave (host.js adopt_).
+  s.apply({ t: 'leave', id: 'p1', hostId: 'p2' });
+  // The next election must name BOB the departed host — a stale p1 would
+  // rebuild the dead second host as a live player instead of parking them.
+  assert.equal(s.hostId, 'p2');
+  assert.equal(s.snapshot().oldHostId, 'p2');
+});
+
+test('HostShadow: the pings broadcast keeps hostId current after a hand-off', () => {
+  const s = new HostShadow();
+  s.apply({ t: 'welcome', you: 'p2', hostId: 'p1', players: [
+    { id: 'p1', name: 'Ann', color: '#111111', peerId: 'pa' },
+    { id: 'p2', name: 'Bob', color: '#222222', peerId: 'pb' },
+  ], chat: [] });
+  s.apply({ t: 'leave', id: 'p1' }); // no hostId — the leave was missed
+  assert.equal(s.hostId, 'p1', 'leave without hostId does not move it');
+  s.apply({ t: 'pings', pings: { p2: 5 }, hostId: 'p2' });
+  assert.equal(s.hostId, 'p2', 'the next pings broadcast corrects it');
+});
+
+test('adoption: the ACTUAL departed host is parked, not a stale earlier one', async () => {
+  // Second hand-off: Ann (p1) hosted, Bob (p2) took over, Bob's tab died.
+  // Cara's shadow must name Bob oldHostId so Bob is parked (not rebuilt).
+  const s = new HostShadow();
+  s.apply({ t: 'welcome', you: 'p3', hostId: 'p1', players: [
+    { id: 'p1', name: 'Ann', color: '#111111', peerId: 'pa' },
+    { id: 'p2', name: 'Bob', color: '#222222', peerId: 'pb' },
+    { id: 'p3', name: 'Cara', color: '#333333', peerId: 'pc' },
+  ], chat: [] });
+  s.apply({ t: 'leave', id: 'p1', hostId: 'p2' });
+  const snap = s.snapshot();
+  assert.equal(snap.oldHostId, 'p2');
+
+  const sent = new Map([['pc', []]]);
+  const local = [];
+  const core = await startHost({
+    name: 'Cara',
+    clientId: 'client-caracara0000',
+    joinAsPlayer: true,
+    adopt: { ...snap, oldHostPeerId: 'pb', departed: {} },
+    sendTo: (peerId, obj) => sent.get(peerId)?.push(obj),
+    onMessage: (obj) => local.push(obj),
+    pingPeer: async () => 1,
+  });
+  try {
+    const ids = [...core.room.players.keys()];
+    assert.ok(!ids.includes('p2'), 'the dead second host is not rebuilt as a live player');
+    assert.deepEqual(ids, ['p3'], 'only Cara remains seated');
+    assert.ok(core.room.departed.get('pb'), "Bob's identity is parked for a refresh reattach");
+  } finally {
+    // loopback core: nothing to tear down
+  }
+});

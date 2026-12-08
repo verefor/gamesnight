@@ -58,6 +58,11 @@ export class HostShadow {
         break;
       case 'leave':
         this.players.delete(msg.id);
+        // Rides along on the host-hand-off leave: the departing host's
+        // successor announces itself, so the NEXT election names the right
+        // host (a second hand-off must park the SECOND host's identity, not
+        // the first one's).
+        if (msg.hostId) this.hostId = msg.hostId;
         break;
       case 'update':
         if (msg.player?.id) {
@@ -70,6 +75,8 @@ export class HostShadow {
         }
         break;
       case 'pings':
+        // The pings broadcast carries the host's player id, so the star and
+        // the election stay correct even if a leave broadcast was missed.
         if (msg.hostId) this.hostId = msg.hostId;
         break;
       case 'chat':

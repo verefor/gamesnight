@@ -640,11 +640,11 @@ class Uno {
   // the drawing player's view. The UNO window is public (that's the point).
   // Re-arm the timers a migration froze (turn decision, uno! window).
   resume() {
-    if (this.phase === 'play' && this.timer.deadline > Date.now()) {
+    if (this.phase === 'play' && this.timer.deadline) {
       const id = this.turn;
       this.timer.rearm(() => this.phase === 'play' && this.turn === id, () => this.turnExpired());
     }
-    if (this.phase === 'play' && this.unoTimer.deadline > Date.now() && this.uno) {
+    if (this.phase === 'play' && this.unoTimer.deadline && this.uno) {
       const id = this.uno.id;
       this.unoTimer.rearm(() => this.phase === 'play' && this.uno?.id === id, () => this.unoExpired(id));
     }

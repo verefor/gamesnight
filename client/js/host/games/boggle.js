@@ -185,7 +185,7 @@ class Boggle {
   // players appear only as word counts until the reveal.
   // Re-arm the round clock a migration froze.
   resume() {
-    if (this.phase === 'play' && this.timer.deadline > Date.now()) {
+    if (this.phase === 'play' && this.timer.deadline) {
       this.timer.rearm(() => this.phase === 'play', () => this.finish());
     }
   }

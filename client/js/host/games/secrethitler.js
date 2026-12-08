@@ -751,7 +751,7 @@ class SecretHitler {
   // Re-arm the phase timer a migration froze. The turn timer guards switch
   // on phase/step — exactly what armTurnTimer's callers guarded.
   resume() {
-    if (!(this.turnTimer.deadline > Date.now())) return;
+    if (!this.turnTimer.deadline) return;
     if (this.phase === 'election') {
       this.turnTimer.rearm(() => this.phase === 'election', () => this.nominateTimeout());
     } else if (this.phase === 'legislate' && this.step === 'president') {
