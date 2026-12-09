@@ -354,6 +354,7 @@ test('final phase: blind arrangement, scoring, band, winners', () => {
   }
   assert.equal(s.view('p1').phase, 'final');
   assert.equal(s.greensAvailable, 0);
+  assert.deepEqual(s.view('p1').turn, ['p1', 'p2'], 'everyone still owes their final word');
 
   const word1 = s.word.get('p1');
   const word2 = s.word.get('p2');
@@ -363,6 +364,7 @@ test('final phase: blind arrangement, scoring, band, winners', () => {
   const slots1 = [...word1].map((letter) => ({ card: row1.indexOf(letter), letter }));
   assert.equal(s.action(P('p1'), { action: 'finalWord', slots: slots1, extras: [] }), true);
   assert.equal(s.view('p1').phase, 'final', 'waiting for p2');
+  assert.deepEqual(s.view('p1').turn, ['p2'], 'only p2 is still spelling');
   // p2 believes every letter is wrong -> their arrangement spells nonsense.
   const slots2 = [...word2].map((_, card) => ({ card, letter: 'Q' }));
   assert.equal(s.action(P('p2'), { action: 'finalWord', slots: slots2, extras: [] }), true);
@@ -514,18 +516,34 @@ test('everyone finished the row -> straight to the final reveal', () => {
   assert.ok(v.players.every((p) => p.done), 'both players are done');
 });
 
-test('noteGuess: private guess boxes editable anytime, like the pencil boxes', () => {
+test('turn indicator: everyone who still owes an action, at once', () => {
+  const { s } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0 });
+  readyAll(s, ['p1', 'p2', 'p3']);
+  assert.deepEqual(s.view('p1').turn, ['p1', 'p2', 'p3'], 'the clue round is everyone\'s turn');
+  assert.equal(s.action(P('p1'), { action: 'vote', choice: 'skip' }), true);
+  assert.deepEqual(s.view('p1').turn, ['p2', 'p3'], 'voting passes the turn on');
+  // One clue using both other stands puts p2 and p3 on turn together.
+  proposeAndVote(s, 'p1', [s.stand.get('p2'), s.stand.get('p3')]);
+  assert.deepEqual(s.view('p1').turn, ['p2', 'p3'], 'both marked players are on turn');
+  assert.equal(s.action(P('p2'), { action: 'mark', guess: 'A', moveOn: false }), true);
+  assert.deepEqual(s.view('p1').turn, ['p3'], 'p3 is still on turn');
+  assert.equal(s.action(P('p3'), { action: 'mark', guess: 'B', moveOn: false }), true);
+  assert.deepEqual(s.view('p1').turn, ['p1', 'p2', 'p3'], 'a fresh clue round is everyone\'s turn');
+});
+
+test('recordGuess: the ??? column sets the recorded guess for a card', () => {
   const { s } = makeSession([P('p1'), P('p2')], { rng: () => 0 });
   readyAll(s, ['p1', 'p2']);
-  assert.equal(s.action(P('p1'), { action: 'noteGuess', position: 2, letter: 'K' }), true);
-  assert.equal(s.sheet.get('p1')[2].guess, 'K');
-  assert.equal(s.sheet.get('p2')[2].guess, null, 'the sheet stays private');
-  assert.equal(s.action(P('p1'), { action: 'noteGuess', position: 2, letter: '' }), true, 'clearing a box');
-  assert.equal(s.sheet.get('p1')[2].guess, null);
-  assert.equal(s.action(P('p1'), { action: 'noteGuess', position: 9, letter: 'A' }), false, 'no such position');
-  assert.equal(s.action(P('p1'), { action: 'noteGuess', position: 0, letter: '1' }), false, 'not a letter');
-  assert.equal(s.action(P('p1'), { action: 'noteGuess', position: 0 }), true, 'missing letter clears too');
-  assert.equal(s.action(P('spectator-1'), { action: 'noteGuess', position: 0, letter: 'A' }), false);
+  assert.equal(s.action(P('p1'), { action: 'recordGuess', position: 1, letter: 'B' }), true);
+  assert.equal(s.sheet.get('p1')[1].guess, 'B');
+  assert.equal(s.view('p1').me.positions[1].guess, 'B', 'the view carries the guess');
+  assert.equal(s.action(P('p1'), { action: 'recordGuess', position: 1, letter: '' }), true, 'clearing');
+  assert.equal(s.sheet.get('p1')[1].guess, null);
+  assert.equal(s.action(P('p1'), { action: 'recordGuess', position: 9, letter: 'A' }), false, 'no such position');
+  assert.equal(s.action(P('p1'), { action: 'recordGuess', position: 0, letter: '1' }), false, 'not a letter');
+  assert.equal(s.action(P('spectator-1'), { action: 'recordGuess', position: 0, letter: 'A' }), false);
+  // noteGuess is gone — the ??? column is the only editor of the guess.
+  assert.equal(s.action(P('p1'), { action: 'noteGuess', position: 0, letter: 'A' }), false);
 });
 
 // ---------- over the wire (loopback harness) ----------

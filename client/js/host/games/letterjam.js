@@ -177,7 +177,7 @@ class LetterJam {
       case 'mark': return this.actionMark(player, msg);
       case 'moveOn': return this.actionMoveOn(player, msg);
       case 'bonusGuess': return this.actionBonusGuess(player, msg);
-      case 'noteGuess': return this.actionNoteGuess(player, msg);
+      case 'recordGuess': return this.actionRecordGuess(player, msg);
       case 'endGame': return this.actionEndGame(player);
       case 'finalWord': return this.actionFinalWord(player, msg);
       default: return false;
@@ -488,10 +488,12 @@ class LetterJam {
     return true;
   }
 
-  // The guess boxes on the sheet: a player jots down / revises their best
-  // guess for any letter of their word at any time — exactly like the pencil
-  // boxes on the physical sheet. Private, and it never affects game state.
-  actionNoteGuess(player, msg) {
+  // Editing the sheet's ??? column: sets or clears the recorded guess for
+  // one letter of the player's word. Every clue row for that card shows the
+  // same guess, so one edit updates all of them — the guess boxes below the
+  // grid mirror it too. The mark action still drives the round flow
+  // (stay / move on) — this only maintains the record.
+  actionRecordGuess(player, msg) {
     if (this.phase !== 'clue' && this.phase !== 'mark' && this.phase !== 'final') return false;
     if (!this.order.includes(player.id)) return false;
     const position = Number(msg.position);
@@ -894,6 +896,23 @@ class LetterJam {
     };
   }
 
+  // The roster's turn badges: every player who still owes the table an
+  // action. The clue round is everyone's turn until they have voted; in the
+  // mark phase a clue can touch several players' letters at once; in the
+  // final phase everyone still owes their blind word.
+  pendingActors() {
+    if (this.phase === 'clue') {
+      return this.order.filter((id) => !this.votes.has(id));
+    }
+    if (this.phase === 'mark') {
+      return this.order.filter((id) => (this.involved.has(id) || this.bonusAsked.has(id)) && !this.submitted.has(id));
+    }
+    if (this.phase === 'final') {
+      return this.order.filter((id) => !this.attempts.has(id));
+    }
+    return null;
+  }
+
   view(id) {
     const base = {
       game: meta.id,
@@ -922,7 +941,7 @@ class LetterJam {
         decision: this.decisions.get(pid) ?? null,
         submitted: this.submitted.has(pid),
       })),
-      turn: this.phase === 'mark' && this.clue ? this.clue.giver : null,
+      turn: this.pendingActors(),
     };
     if (this.phase === 'over') {
       return { ...common, result: this.result };
@@ -933,7 +952,7 @@ class LetterJam {
       pointer: this.pointer.get(id),
       rowLen: this.row.get(id).length,
       done: this.done.has(id),
-      // Private guessing sheet: clue texts (with ?) and letter guesses.
+      // Private guessing sheet: clue texts (with ?) and recorded guesses.
       positions: this.sheet.get(id).map((p) => ({ clues: [...p.clues], guess: p.guess })),
     } : null;
 

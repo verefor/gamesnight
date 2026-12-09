@@ -1504,6 +1504,8 @@ button.dbl-sym { cursor: pointer; }
 .cn-reveal-teams { grid-template-columns: 1fr 1fr; max-width: 640px; margin: 0 auto; width: 100%; }
 .cn-history { display: flex; flex-direction: column; gap: 4px; }
 .cn-history-row { font-size: 12px; color: rgba(255, 255, 255, 0.8); line-height: 1.45; }
+.letterjam .cn-history-row { display: flex; align-items: center; gap: 6px; }
+.letterjam .cn-history-row .pip { width: 10px; height: 10px; }
 .cn-log { display: flex; flex-direction: column; gap: 2px; padding: 0 2px; }
 .cn-log-line { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
 /* codenames: tile votes + lock-in */
@@ -1543,6 +1545,10 @@ button.dbl-sym { cursor: pointer; }
 .lj-stand.mine .lj-stand-letter { color: var(--accent); }
 .lj-stand-label { font-size: 11.5px; font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lj-stand-meta { font-size: 10.5px; color: var(--muted); }
+.lj-stand-head { display: flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
+.lj-stand .pip { width: 10px; height: 10px; }
+.lj-stand.pending { border-color: var(--accent); }
+.lj-stand-badge { font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent); }
 .lj-bonus-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
 .lj-bonus-label { font-weight: 700; }
 .lj-bonus-letter {
@@ -1566,12 +1572,19 @@ button.dbl-sym { cursor: pointer; }
 .lj-chip.mine { border-color: var(--accent); }
 .lj-chip-letter { font-size: 19px; font-weight: 800; line-height: 1.15; }
 .lj-chip.mine .lj-chip-letter { color: var(--accent); }
-.lj-chip-label { font-size: 9.5px; color: var(--muted); max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lj-chip-label { font-size: 9.5px; color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lj-chip-labelrow { display: flex; align-items: center; gap: 3px; max-width: 90px; min-width: 0; }
+.lj-chip-labelrow .pip { width: 8px; height: 8px; }
 .lj-picks { display: flex; gap: 6px; flex-wrap: wrap; }
 .lj-pick {
-  width: auto; margin: 0; padding: 8px 12px; font-size: 15px; font-weight: 800;
+  width: auto; margin: 0; padding: 6px 12px; font-size: 15px; font-weight: 800;
   background: #2b3140; border: 1px solid #3a4152;
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  color: #ffffff; line-height: 1.1;
 }
+.lj-pick .pip { width: 8px; height: 8px; }
+.lj-pick-letter { line-height: 1.1; }
+.lj-pick-num { font-size: 10px; font-weight: 700; color: var(--muted); line-height: 1; }
 .lj-pick:hover:not(:disabled) { border-color: var(--accent); }
 .lj-pick-bonus { background: #6b5b3e; color: #ffefcf; border-color: #8a7750; }
 .lj-pick-wild { background: #22262e; color: var(--accent); }
@@ -1585,6 +1598,7 @@ button.dbl-sym { cursor: pointer; }
 .lj-proposal.mine { border-color: #3a4256; }
 .lj-proposal-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .lj-proposal-author { font-size: 13px; font-weight: 700; }
+.lj-proposal-head .pip { width: 11px; height: 11px; }
 .lj-proposal-meta { font-size: 11.5px; color: var(--muted); flex: 1; }
 .lj-vote-btn {
   width: auto; margin: 0; padding: 7px 14px !important; font-size: 12.5px;
@@ -1594,6 +1608,8 @@ button.dbl-sym { cursor: pointer; }
 .lj-endvote { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 /* mark phase */
 .lj-clue { display: flex; flex-direction: column; gap: 6px; }
+.lj-clue-kicker { display: flex; align-items: center; gap: 6px; }
+.lj-clue-kicker .pip { width: 10px; height: 10px; }
 .lj-clue-seq { min-height: 0; }
 .lj-mark-form { display: flex; gap: 6px; flex-wrap: wrap; }
 .lj-mark-form button { width: auto; margin: 0; padding: 10px 14px; font-size: 13px; }
@@ -1612,7 +1628,7 @@ button.dbl-sym { cursor: pointer; }
 }
 .lj-alpha-chip.absent { color: #5a6474; opacity: 0.55; }
 .lj-grid { display: flex; flex-direction: column; gap: 3px; }
-.lj-grid-row { display: grid; grid-template-columns: repeat(9, 1fr) 1.7fr; gap: 3px; }
+.lj-grid-row { display: grid; grid-template-columns: 1.1fr repeat(9, 1fr) 1.7fr; gap: 3px; }
 .lj-grid-empty { font-size: 11.5px; color: var(--muted); line-height: 1.5; }
 .lj-colchip {
   text-align: center; font-weight: 800; font-size: 11px; line-height: 1.6;
@@ -1624,7 +1640,15 @@ button.dbl-sym { cursor: pointer; }
   font-weight: 800; font-size: 15px; letter-spacing: 0.02em;
 }
 .lj-cell.empty { opacity: 0.45; }
-.lj-cell-wide { font-size: 12px; letter-spacing: 0.06em; }
+.lj-qcell { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 2px 4px; }
+.lj-q-tail { color: #5b6474; font-size: 11px; letter-spacing: 0.04em; white-space: nowrap; }
+.lj-q-input {
+  width: 30px; min-width: 0; margin: 0; padding: 3px 2px; text-align: center;
+  font-size: 15px; font-weight: 800; text-transform: uppercase;
+  background: #22262e; border: 1px solid #3a4152; border-radius: 6px; color: var(--text);
+}
+.lj-q-input.filled { background: var(--accent); color: #06281f; border-color: var(--accent); }
+.lj-q-input:focus { border-color: #ffffff; outline: none; }
 .lj-cell.mine { color: #06281f; background: var(--accent) !important; }
 /* column colors sampled from the physical sheet's numbered tokens */
 .lj-col-0 { background: #f2a09a; } .lj-colchip.lj-col-0 { background: #f2a09a; }
@@ -1637,6 +1661,8 @@ button.dbl-sym { cursor: pointer; }
 .lj-col-7 { background: #b3a0d6; } .lj-colchip.lj-col-7 { background: #b3a0d6; }
 .lj-col-8 { background: #c9c9c9; } .lj-colchip.lj-col-8 { background: #c9c9c9; }
 .lj-col-q { background: #ffffff; } .lj-colchip.lj-col-q { background: #ffffff; }
+.lj-col-num { background: #3a4152; color: #9aa7bd; font-size: 11px; }
+.lj-colchip.lj-col-num { background: #3a4152; color: #9aa7bd; }
 .lj-guesswrap {
   display: grid; grid-template-columns: auto 1fr; gap: 5px 8px;
   align-items: center;
@@ -1648,7 +1674,7 @@ button.dbl-sym { cursor: pointer; }
   text-align: center; font-size: 18px; font-weight: 800; text-transform: uppercase;
   background: #22262e; border: 1px solid #3a4152; border-radius: 7px;
 }
-.lj-guessbox:disabled { opacity: 0.35; }
+.lj-guessbox.off { opacity: 0.35; }
 .lj-guessbox.preview {
   display: flex; align-items: center; justify-content: center;
   color: var(--accent); border-color: #2a3040;
@@ -1665,12 +1691,10 @@ button.dbl-sym { cursor: pointer; }
   width: 40px; margin: 0; padding: 6px 4px; text-align: center; font-size: 17px;
   font-weight: 800; text-transform: uppercase;
 }
-.lj-final-cover { width: auto; margin: 0; padding: 6px 4px; font-size: 11.5px; }
-.lj-final-del {
-  width: auto; margin: 0; padding: 4px 8px !important; font-size: 11px;
-  background: transparent; border: 1px solid #3a4152; color: var(--muted);
-}
-.lj-final-del:hover { border-color: var(--danger); color: var(--danger); }
+.lj-final-cardslot { font-size: 19px; font-weight: 800; line-height: 1.15; min-width: 22px; text-align: center; }
+.lj-final-cardslot.unknown { color: var(--muted); }
+.lj-final-chip.swap { cursor: pointer; }
+.lj-final-chip.swap:hover { border-color: var(--accent); }
 /* over */
 .lj-reveal { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
 .lj-reveal-card { display: flex; flex-direction: column; gap: 8px; align-items: center; }

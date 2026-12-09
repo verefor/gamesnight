@@ -19,11 +19,11 @@ export class LetterJamUi extends TableUi {
   finalDraft = [];  // final-word builder slots (final phase)
 
   render(state) {
-    // Keep half-typed guess boxes alive across re-renders (other players'
+    // Keep the half-typed ??? box alive across re-renders (other players'
     // actions resend views while the user is writing).
     const ae = document.activeElement;
-    const guessCapture = ae && ae.classList && ae.classList.contains('lj-guessbox')
-      ? { pos: ae.dataset.pos, value: ae.value }
+    const guessCapture = ae && ae.classList && ae.classList.contains('lj-q-input')
+      ? { sel: `.lj-q-input[data-row="${ae.dataset.row}"]`, value: ae.value }
       : null;
     const phaseChanged = this.state && state.phase !== this.state.phase;
     if (phaseChanged) {
@@ -32,7 +32,7 @@ export class LetterJamUi extends TableUi {
     }
     super.render(state);
     if (guessCapture && !phaseChanged) {
-      const box = this.root.querySelector(`.lj-guessbox[data-pos="${guessCapture.pos}"]`);
+      const box = this.root.querySelector(guessCapture.sel);
       if (box && !box.disabled) {
         box.value = guessCapture.value;
         box.focus();
@@ -134,7 +134,14 @@ export class LetterJamUi extends TableUi {
     else if (st.mine) letter.textContent = '?';
     else letter.textContent = '—';
     card.appendChild(letter);
-    card.appendChild(el('div', 'lj-stand-label', st.label || '?'));
+    const head = el('div', 'lj-stand-head');
+    if (st.playerId) {
+      const dot = el('span', 'pip');
+      dot.style.background = this.api.colorOf(st.playerId) || '#5b6474';
+      head.appendChild(dot);
+    }
+    head.appendChild(el('div', 'lj-stand-label', st.label || '?'));
+    card.appendChild(head);
     const meta = el('div', 'lj-stand-meta');
     if (st.kind === 'player') {
       const p = (state.players || []).find((x) => x.id === st.playerId);
@@ -146,14 +153,32 @@ export class LetterJamUi extends TableUi {
       meta.textContent = 'left the table';
     }
     card.appendChild(meta);
+    const badge = this.standBadge(st, state);
+    if (badge) {
+      card.classList.add('pending');
+      card.appendChild(el('div', 'lj-stand-badge', badge));
+    }
     return card;
+  }
+
+  // What this stand's owner still owes the table in the mark phase: the
+  // cluegiver's badge, a guess for their clued letter, or a bonus-letter
+  // answer. null for everyone already done.
+  standBadge(st, state) {
+    if (state.phase !== 'mark' || !state.clue || st.kind !== 'player' || !st.playerId) return null;
+    if (st.playerId === state.clue.giver) return '✍ gave the clue';
+    const p = (state.players || []).find((x) => x.id === st.playerId);
+    if (!p || p.submitted) return null;
+    if ((state.involved || []).includes(st.playerId)) return '✏ record guess';
+    if ((state.bonusAsked || []).includes(st.playerId)) return '🎯 answer';
+    return null;
   }
 
   // My guessing sheet, styled after the physical record sheet: the A–Z strip
   // (gray letters are not in the deck), the numbered clue grid — one row per
-  // clue that touched you, ? for your letter, ＊ for wildcards, 10+ letters
-  // overflow into the ??? cell — and the pencil guess boxes with the
-  // rearrangement row underneath.
+  // clue that touched you, ? for your letter, ＊ for wildcards, the ??? cell
+  // holding the editable guess for that row's card — and the guess boxes
+  // mirroring it, with the rearrangement row underneath.
   buildSheet(state) {
     const me = state.me;
     if (!me) return null;
@@ -167,9 +192,13 @@ export class LetterJamUi extends TableUi {
     }
     sheet.appendChild(alpha);
 
-    const rows = me.positions.flatMap((p) => p.clues);
+    // One row per clue that touched you, in word order; each row remembers
+    // which letter position it belongs to, so its ? cells can show that
+    // position's current guess.
+    const rows = me.positions.flatMap((pos, i) => pos.clues.map((text) => ({ text, pos: i })));
     const grid = el('div', 'lj-grid');
     const head = el('div', 'lj-grid-row lj-grid-head');
+    head.appendChild(el('span', 'lj-colchip lj-col-num', '#'));
     for (let c = 0; c < 8; c++) head.appendChild(el('span', `lj-colchip lj-col-${c}`, String(c + 1)));
     head.appendChild(el('span', 'lj-colchip lj-col-8', '9…'));
     head.appendChild(el('span', 'lj-colchip lj-col-q', '???'));
@@ -177,47 +206,68 @@ export class LetterJamUi extends TableUi {
     if (rows.length === 0) {
       grid.appendChild(el('div', 'lj-grid-empty', 'No clues for your letters yet — each clue lands here as one row.'));
     }
-    for (const text of rows) {
+    rows.forEach(({ text, pos }, rowIdx) => {
+      const guess = me.positions[pos].guess;
       const row = el('div', 'lj-grid-row');
+      // First column: which of your cards this clue deduces (1-based), or a
+      // dash when the row carries no card.
+      row.appendChild(el('span', 'lj-cell lj-col-num', Number.isInteger(pos) ? String(pos + 1) : '—'));
       for (let c = 0; c < 9; c++) {
         const ch = text[c] ?? '';
-        row.appendChild(el('span', `lj-cell lj-col-${c}` + (ch === '?' ? ' mine' : ''), this.prettyCell(ch)));
+        if (ch === '?') {
+          // Your letter's spot: shows the card's recorded guess once set.
+          const cell = el('span', `lj-cell lj-col-${c} mine`, guess || '?');
+          if (guess) cell.title = `Your guess: ${guess}`;
+          row.appendChild(cell);
+        } else {
+          row.appendChild(el('span', `lj-cell lj-col-${c}`, this.prettyCell(ch)));
+        }
       }
-      const overflow = text.slice(9);
-      row.appendChild(el('span', 'lj-cell lj-col-q lj-cell-wide' + (overflow ? '' : ' empty'), this.prettyCell(overflow)));
+      // The ??? column: an editable box holding the card's recorded guess —
+      // every clue row for the same card shares it, so editing one updates
+      // all of them. Clues longer than nine letters keep their overflow
+      // letters in front of the box.
+      const tail = text.slice(9);
+      const qcell = el('span', 'lj-cell lj-col-q lj-qcell');
+      if (tail) qcell.appendChild(el('span', 'lj-q-tail', [...tail].map((ch) => this.prettyCell(ch)).join('')));
+      const qInput = el('input', 'lj-q-input' + (guess ? ' filled' : ''));
+      qInput.type = 'text';
+      qInput.maxLength = 1;
+      qInput.autocomplete = 'off';
+      qInput.placeholder = '?';
+      qInput.value = guess || '';
+      qInput.dataset.row = String(rowIdx);
+      qInput.addEventListener('input', () => {
+        const letter = qInput.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 1);
+        qInput.value = letter;
+        this.api.send('recordGuess', { position: pos, letter: letter || undefined });
+      });
+      qcell.appendChild(qInput);
+      row.appendChild(qcell);
       grid.appendChild(row);
-    }
+    });
     sheet.appendChild(grid);
 
-    // Pencil boxes: one per letter of your word, editable at any time; the
-    // dimmed row underneath is the rearrangement scratch row (it fills with
-    // your final word while you build it in the reveal).
+    // Guess boxes: one per letter of your word — read-only mirrors of the
+    // card's recorded guess, edited in the ??? column above. The row
+    // underneath is the rearrangement scratch row (it fills with your final
+    // word while you build it in the reveal).
     const guessWrap = el('div', 'lj-guesswrap');
     guessWrap.appendChild(el('span', 'lj-swap', '⤨'));
     const guessRow = el('div', 'lj-guessrow');
     for (let i = 0; i < 7; i++) {
-      const box = el('input', 'lj-guessbox');
-      box.type = 'text';
-      box.maxLength = 1;
-      box.autocomplete = 'off';
-      box.dataset.pos = String(i);
       const active = i < me.rowLen;
-      box.disabled = !active;
-      box.value = (active && me.positions[i]?.guess) || '';
-      if (active) {
-        box.addEventListener('change', () => {
-          const letter = box.value.toUpperCase().replace(/[^A-Z]/g, '');
-          box.value = letter;
-          this.api.send('noteGuess', { position: i, letter: letter || undefined });
-        });
-      }
-      guessRow.appendChild(box);
+      guessRow.appendChild(el('span', 'lj-guessbox' + (active ? '' : ' off'), active ? (me.positions[i]?.guess || '') : ''));
     }
     guessWrap.appendChild(guessRow);
     const previewRow = el('div', 'lj-guessrow lj-guessrow-preview');
     const preview = state.phase === 'final'
       ? this.finalDraft.map((item) => {
-        if (item.t === 'card') return item.cover?.b !== undefined ? state.bonus[item.cover.b] : (item.cover?.w || item.letter || '?');
+        if (item.t === 'card') {
+          if (item.cover?.b !== undefined) return state.bonus[item.cover.b] ?? '?';
+          if (item.cover?.w !== undefined) return item.letter || '＊';
+          return state.me.positions[item.card].guess || '?';
+        }
         if (item.t === 'bonus') return state.bonus[item.b] ?? '?';
         return item.letter || '＊';
       })
@@ -227,7 +277,7 @@ export class LetterJamUi extends TableUi {
     }
     guessWrap.appendChild(previewRow);
     sheet.appendChild(guessWrap);
-    sheet.appendChild(el('p', 'lj-hint', 'Write your guesses in the boxes — the ⤨ row is where your final word lands during the reveal. Gray letters are not in the deck; spell them with the wildcard.'));
+    sheet.appendChild(el('p', 'lj-hint', 'Guesses are recorded in the ??? column — they fill the green ? spots and the boxes below. The ⤨ row is where your final word lands during the reveal. Gray letters are not in the deck; spell them with the wildcard.'));
     return sheet;
   }
 
@@ -253,16 +303,22 @@ export class LetterJamUi extends TableUi {
     for (const src of this.clueDraft) {
       const chip = el('span', 'lj-chip');
       chip.appendChild(el('span', 'lj-chip-letter', this.sourceLetter(state, src)));
-      chip.appendChild(el('span', 'lj-chip-label', this.sourceLabel(state, src)));
+      chip.appendChild(this.chipLabel(state, src));
       seq.appendChild(chip);
     }
     builder.appendChild(seq);
     const picks = el('div', 'lj-picks');
     (state.stands || []).forEach((st, i) => {
       if (st.mine || !st.letter) return;
-      const btn = el('button', 'lj-pick', st.letter);
+      const btn = el('button', 'lj-pick');
       btn.type = 'button';
       btn.title = st.label;
+      btn.appendChild(el('span', 'lj-pick-letter', st.letter));
+      if (st.kind !== 'nonplayer' && st.playerId) {
+        const dot = el('span', 'pip');
+        dot.style.background = this.api.colorOf(st.playerId) || '#5b6474';
+        btn.appendChild(dot);
+      }
       btn.addEventListener('click', () => { this.clueDraft.push({ s: i }); this.render(state); });
       picks.appendChild(btn);
     });
@@ -289,9 +345,11 @@ export class LetterJamUi extends TableUi {
     const submit = el('button', 'hm-primary', this.hasProposal(state) ? 'Update proposal' : 'Propose clue');
     submit.type = 'button';
     submit.disabled = this.clueDraft.length < 2;
+    // No local re-render: the incoming view already carries the proposal. The
+    // host receives it synchronously inside send(), so re-rendering the old
+    // state here would paint over it and hide the proposal from the host.
     submit.addEventListener('click', () => {
       this.api.send('propose', { sources: [...this.clueDraft] });
-      this.render(state);
     });
     btnRow.append(undo, clear, submit);
     builder.appendChild(btnRow);
@@ -305,6 +363,9 @@ export class LetterJamUi extends TableUi {
     for (const p of state.proposals || []) {
       const row = el('div', 'lj-proposal' + (p.mine ? ' mine' : ''));
       const head = el('div', 'lj-proposal-head');
+      const dot = el('span', 'pip');
+      dot.style.background = this.api.colorOf(p.author) || '#5b6474';
+      head.appendChild(dot);
       head.appendChild(el('span', 'lj-proposal-author', `${p.mine ? 'Your clue' : `${this.api.nameOf(p.author) || '?'}'s clue`}`));
       head.appendChild(el('span', 'lj-proposal-meta', this.metaText(p.meta)));
       const voters = Object.entries(state.votes || {}).filter(([, c]) => c === p.id).map(([id]) => id);
@@ -314,7 +375,7 @@ export class LetterJamUi extends TableUi {
         const seq = el('div', 'lj-seq');
         for (const src of p.sources) {
           const chip = el('span', 'lj-chip');
-          chip.append(el('span', 'lj-chip-letter', this.sourceLetter(state, src)), el('span', 'lj-chip-label', this.sourceLabel(state, src)));
+          chip.append(el('span', 'lj-chip-letter', this.sourceLetter(state, src)), this.chipLabel(state, src));
           seq.appendChild(chip);
         }
         row.appendChild(seq);
@@ -337,6 +398,15 @@ export class LetterJamUi extends TableUi {
     skipBtn.addEventListener('click', () => this.api.send('vote', { choice: 'skip' }));
     skipRow.appendChild(skipBtn);
     list.appendChild(skipRow);
+    // Who the round is still waiting on — every seated player gets a vote,
+    // skip included.
+    const waiting = (state.players || []).filter((pl) => !(state.votes || {})[pl.id]).map((pl) => pl.id);
+    if (waiting.length) {
+      const wait = el('div', 'lj-progress');
+      wait.appendChild(el('span', 'lj-progress-label', 'Still to vote:'));
+      wait.appendChild(pipsRow(waiting, lookups));
+      list.appendChild(wait);
+    }
     box.appendChild(list);
 
     const sheet = this.buildSheet(state);
@@ -370,6 +440,23 @@ export class LetterJamUi extends TableUi {
     return state.stands[src.s]?.label ?? '?';
   }
 
+  // Chip caption: the source's label plus the owning player's color dot —
+  // player and ghost stands only; stacks, bonus letters and wildcards have
+  // no owner.
+  chipLabel(state, src) {
+    const row = el('span', 'lj-chip-labelrow');
+    if (src.s !== undefined) {
+      const st = state.stands[src.s];
+      if (st && st.kind !== 'nonplayer' && st.playerId) {
+        const dot = el('span', 'pip');
+        dot.style.background = this.api.colorOf(st.playerId) || '#5b6474';
+        row.appendChild(dot);
+      }
+    }
+    row.appendChild(el('span', 'lj-chip-label', this.sourceLabel(state, src)));
+    return row;
+  }
+
   // ---------- mark phase: record the clue, guess, decide ----------
 
   buildMarkActions(state) {
@@ -383,13 +470,17 @@ export class LetterJamUi extends TableUi {
     // The clue, spelled with tokens.
     if (state.clue) {
       const clue = el('div', 'lj-clue');
-      clue.appendChild(el('div', 'cn-kicker', `Round ${state.clue.round} — ${this.api.nameOf(state.clue.giver) || '?'} gave a clue`));
+      const kicker = el('div', 'cn-kicker lj-clue-kicker');
+      const giverDot = el('span', 'pip');
+      giverDot.style.background = this.api.colorOf(state.clue.giver) || '#5b6474';
+      kicker.append(giverDot, el('span', null, `Round ${state.clue.round} — ${this.api.nameOf(state.clue.giver) || '?'} gave a clue`));
+      clue.appendChild(kicker);
       const chips = el('div', 'lj-seq lj-clue-seq');
       for (const src of state.clue.sources) {
         const chip = el('span', 'lj-chip' + (src.letter === null && src.s !== undefined ? ' mine' : ''));
         chip.append(
           el('span', 'lj-chip-letter', src.s !== undefined && src.letter === null ? '?' : (src.letter ?? '＊')),
-          el('span', 'lj-chip-label', this.sourceLabel(state, src)),
+          this.chipLabel(state, src),
         );
         chips.appendChild(chip);
       }
@@ -472,10 +563,17 @@ export class LetterJamUi extends TableUi {
       box.appendChild(el('p', 'tbl-note', 'Your word is done — your stand feeds the bonus letters now.'));
     }
 
-    // Who has recorded / who is moving.
+    // Who has recorded / who is moving / who the table is waiting on.
+    const pending = (state.players || []).filter((p) =>
+      !p.submitted && ((state.involved || []).includes(p.id) || (state.bonusAsked || []).includes(p.id))
+    ).map((p) => p.id);
     const movers = (state.players || []).filter((p) => p.decision === 'move').map((p) => p.id);
     const submitted = (state.players || []).filter((p) => p.submitted).map((p) => p.id);
     const progress = el('div', 'lj-progress');
+    if (pending.length) {
+      progress.appendChild(el('span', 'lj-progress-label', 'Waiting for:'));
+      progress.appendChild(pipsRow(pending, lookups));
+    }
     if (movers.length) {
       progress.appendChild(el('span', 'lj-progress-label', 'Moving on:'));
       progress.appendChild(pipsRow(movers, lookups));
@@ -484,7 +582,7 @@ export class LetterJamUi extends TableUi {
       progress.appendChild(el('span', 'lj-progress-label', 'Recorded:'));
       progress.appendChild(pipsRow(submitted, lookups));
     }
-    if (movers.length || submitted.length) box.appendChild(progress);
+    if (pending.length || movers.length || submitted.length) box.appendChild(progress);
 
     const sheet = this.buildSheet(state);
     if (sheet) box.appendChild(sheet);
@@ -513,7 +611,9 @@ export class LetterJamUi extends TableUi {
         return '＊';
       }).join('');
       const row = el('div', 'cn-history-row');
-      row.textContent = `R${h.round} · ${h.giverName || '?'} · ${text}`;
+      const dot = el('span', 'pip');
+      dot.style.background = this.api.colorOf(h.giver) || '#5b6474';
+      row.append(dot, el('span', null, `R${h.round} · ${h.giverName || '?'} · ${text}`));
       box.appendChild(row);
     }
     return box;
@@ -570,39 +670,35 @@ export class LetterJamUi extends TableUi {
 
     const seq = el('div', 'lj-seq lj-final-seq');
     if (this.finalDraft.length === 0) seq.appendChild(el('span', 'lj-seq-empty', 'Click your cards below…'));
-    this.finalDraft.forEach((item, idx) => {
+    this.finalDraft.forEach((item) => {
       const chip = el('div', 'lj-final-chip');
       if (item.t === 'card') {
+        chip.classList.add('swap');
         chip.appendChild(el('span', 'lj-final-num', `#${item.card + 1}`));
-        const input = el('input', 'lj-final-letter');
-        input.type = 'text';
-        input.maxLength = 1;
-        input.placeholder = '?';
-        input.autocomplete = 'off';
-        input.value = item.letter || '';
-        input.disabled = item.cover?.b !== undefined;
-        input.addEventListener('input', () => { item.letter = input.value.toUpperCase(); });
-        chip.appendChild(input);
-        // Cover: replace this card with a bonus letter or the wildcard.
-        const coverSel = el('select', 'lj-final-cover');
-        coverSel.appendChild(el('option', null, 'use card')).value = '';
-        (state.bonus || []).forEach((letter, j) => {
-          if (this.bonusUsed(state, j) && item.cover?.b !== j) return;
-          const opt = el('option', null, `cover with ${letter}`);
-          opt.value = String(j);
-          coverSel.appendChild(opt);
-        });
-        if (!this.wildUsed(state) || item.cover?.w !== undefined) {
-          const opt = el('option', null, 'cover with ＊');
-          opt.value = 'wild';
-          coverSel.appendChild(opt);
+        if (item.cover?.w !== undefined) {
+          // The wildcard's letter is typed here — your guess is prefilled.
+          const input = el('input', 'lj-final-letter');
+          input.type = 'text';
+          input.maxLength = 1;
+          input.placeholder = '＊';
+          input.autocomplete = 'off';
+          input.value = item.letter || '';
+          input.addEventListener('input', () => { item.letter = input.value.toUpperCase(); });
+          input.addEventListener('click', (e) => e.stopPropagation()); // typing, not cycling
+          chip.appendChild(input);
+        } else if (item.cover?.b !== undefined) {
+          chip.append(el('span', 'lj-final-cardslot', state.bonus[item.cover.b] ?? '?'));
+        } else {
+          const guess = state.me.positions[item.card].guess;
+          chip.append(el('span', 'lj-final-cardslot' + (guess ? '' : ' unknown'), guess || '?'));
         }
-        coverSel.value = item.cover?.b !== undefined ? String(item.cover.b) : item.cover?.w !== undefined ? 'wild' : '';
-        coverSel.addEventListener('change', () => {
-          item.cover = coverSel.value === '' ? null : coverSel.value === 'wild' ? { w: item.letter || '' } : { b: Number(coverSel.value) };
+        // Clicking the chip swaps what the card contributes — its own guess,
+        // then each available bonus letter, then the wildcard, then back.
+        chip.title = 'Click to swap this card for a bonus letter or the wildcard';
+        chip.addEventListener('click', () => {
+          this.cycleCover(item, state);
           this.render(state);
         });
-        chip.appendChild(coverSel);
       } else if (item.t === 'bonus') {
         chip.append(el('span', 'lj-final-num', 'bonus'), el('span', 'lj-bonus-letter', state.bonus[item.b]));
       } else {
@@ -615,11 +711,6 @@ export class LetterJamUi extends TableUi {
         input.addEventListener('input', () => { item.letter = input.value.toUpperCase(); });
         chip.append(el('span', 'lj-final-num', 'wild'), input);
       }
-      const del = el('button', 'lj-final-del', '✕');
-      del.type = 'button';
-      del.title = 'Remove';
-      del.addEventListener('click', () => { this.finalDraft.splice(idx, 1); this.render(state); });
-      chip.appendChild(del);
       seq.appendChild(chip);
     });
     box.appendChild(seq);
@@ -627,11 +718,13 @@ export class LetterJamUi extends TableUi {
     const picks = el('div', 'lj-picks');
     me.positions.forEach((pos, i) => {
       if (this.finalDraft.some((item) => item.t === 'card' && item.card === i)) return;
-      const btn = el('button', 'lj-pick', `${i + 1}·${pos.guess || '?'}`);
+      const belief = pos.guess || '';
+      const btn = el('button', 'lj-pick');
       btn.type = 'button';
-      btn.title = `Card ${i + 1}${pos.guess ? ` — you guessed ${pos.guess}` : ' — unknown'}`;
+      btn.title = `Card ${i + 1}${belief ? ` — you believe ${belief}` : ' — unknown'}`;
+      btn.append(el('span', 'lj-pick-num', String(i + 1)), el('span', 'lj-pick-letter', belief || '?'));
       btn.addEventListener('click', () => {
-        this.finalDraft.push({ t: 'card', card: i, letter: pos.guess || '', cover: null });
+        this.finalDraft.push({ t: 'card', card: i, cover: null });
         this.render(state);
       });
       picks.appendChild(btn);
@@ -664,16 +757,44 @@ export class LetterJamUi extends TableUi {
     submit.addEventListener('click', () => {
       const slots = this.finalDraft.filter((i) => i.t === 'card').map((i) => ({
         card: i.card,
-        letter: i.letter || undefined,
-        ...(i.cover ? { cover: i.cover } : {}),
+        // Beliefs live in the ??? column; a wildcard-covered card carries the
+        // letter typed in its box.
+        letter: (i.letter ?? state.me.positions[i.card].guess) || undefined,
+        ...(i.cover ? { cover: i.cover.w !== undefined ? { w: i.letter ?? state.me.positions[i.card].guess ?? '' } : i.cover } : {}),
       }));
       const extras = this.finalDraft.filter((i) => i.t !== 'card').map((i) => (i.t === 'bonus' ? { b: i.b } : { w: i.letter || '' }));
       this.api.send('finalWord', { slots, extras });
     });
     btnRow.append(undo, submit);
     box.appendChild(btnRow);
-    box.appendChild(el('p', 'lj-hint', 'Every card must be placed (order = your word). Unsure letters: type your best guess. Stuck on one? Cover it with a bonus letter or the wildcard.'));
+    box.appendChild(el('p', 'lj-hint', 'Every card must be placed (order = your word) — your guesses come from the ??? column on the sheet. Unsure about a card? Click it to swap in a bonus letter or the wildcard; keep clicking to cycle, and click past the ＊ to put the card back. The wildcard\'s letter is typed in its box.'));
     return box;
+  }
+
+  // Clicking a placed card swaps what it contributes: its own guess, then
+  // each available bonus letter, then the wildcard, then back to the card.
+  cycleCover(item, state) {
+    const bonusIdxs = (state.bonus || []).map((_, j) => j)
+      .filter((j) => !this.bonusUsed(state, j) || item.cover?.b === j);
+    const wildOk = !this.wildUsed(state) || item.cover?.w !== undefined;
+    if (item.cover?.b !== undefined) {
+      const at = bonusIdxs.indexOf(item.cover.b);
+      if (at < bonusIdxs.length - 1) item.cover = { b: bonusIdxs[at + 1] };
+      else if (wildOk) this.wildCover(item, state);
+      else item.cover = null;
+    } else if (item.cover?.w !== undefined) {
+      item.cover = null;
+      item.letter = undefined;
+    } else if (bonusIdxs.length) {
+      item.cover = { b: bonusIdxs[0] };
+    } else if (wildOk) {
+      this.wildCover(item, state);
+    }
+  }
+
+  wildCover(item, state) {
+    item.cover = { w: '' };
+    item.letter = state.me.positions[item.card].guess || '';
   }
 
   bonusUsed(state, j) {
@@ -733,7 +854,9 @@ export class LetterJamUi extends TableUi {
       hist.appendChild(el('div', 'cn-kicker', 'Every clue of the game:'));
       for (const c of r.clues) {
         const row = el('div', 'cn-history-row');
-        row.textContent = `R${c.round} · ${c.giverName} · ${c.text}`;
+        const dot = el('span', 'pip');
+        dot.style.background = this.api.colorOf(c.giver) || '#5b6474';
+        row.append(dot, el('span', null, `R${c.round} · ${c.giverName} · ${c.text}`));
         hist.appendChild(row);
       }
       box.appendChild(hist);

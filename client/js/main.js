@@ -34,8 +34,8 @@ let lobbyState = null; // last `lobby` message: { games, votes }
 let activeGame = null; // { id, api, ui } while a game session is on screen
 let endedState = null; // last `ended` message: { game, votes } — results-screen vote
 let quitVotesState = null; // last `quitVotes` message: { playerId: true } — in-game quit vote
-let gameMeta = { turn: null, master: null }; // drives roster badges + header turn indicator
-let lastTurnBurst = null; // player id the burst already fired for
+let gameMeta = { turns: [], master: null }; // drives roster badges + header turn indicator
+let lastTurnBurst = false; // whether the burst already fired for the current turn
 let hostId = null; // current host's player id (drives the roster star)
 
 // Every joiner mirrors the host's broadcasts; on host loss the elected
@@ -177,7 +177,7 @@ function destroyGame() {
   lobbyState = null; // stale vote pips must not outlive the round
   endVoteBar.classList.add('hidden');
   endVoteBar.textContent = '';
-  gameMeta = { turn: null, master: null };
+  gameMeta = { turns: [], master: null };
   gameView.textContent = '';
   renderRoster();
   applyCursorVisibility(); // leaving Free Draw hides its always-on cursors
@@ -637,7 +637,7 @@ function onMessage(msg) {
       // Reconnect: the roster ids changed, so stale turn/master badges and a
       // running game UI's self id must be refreshed. A follow-up phase message
       // (lobby/game/ended) re-renders the right screen.
-      gameMeta = { turn: null, master: null };
+      gameMeta = { turns: [], master: null };
       if (activeGame?.api) activeGame.api.me = selfId;
       const me = players.get(selfId);
       // Ask for our remembered color back (no-op when the server assigned it
@@ -739,7 +739,13 @@ function onMessage(msg) {
       if (!state) break;
       // Reconnecting into a running game: no gameStart arrives — bootstrap here.
       if (!activeGame) startGameUi(state.game || 'unknown');
-      gameMeta = { turn: state.turn ?? null, master: state.master ?? null };
+      // Games report their on-turn players as one id or a list — several
+      // players can owe the table an action at once (e.g. one clue touching
+      // several letters).
+      gameMeta = {
+        turns: Array.isArray(state.turn) ? state.turn : (state.turn ? [state.turn] : []),
+        master: state.master ?? null,
+      };
       renderRoster();
       if (activeGame?.ui) activeGame.ui.render(state);
       break;
@@ -809,18 +815,18 @@ function onStatus(state, delay, message) {
 // it's YOUR turn — everyone else's turn is shown by the roster State column.
 // Hooked into renderRoster — every gameMeta change flows through there.
 function updateTurnIndicator() {
-  const mine = gameMeta.turn !== null && gameMeta.turn === selfId;
+  const mine = gameMeta.turns.includes(selfId);
   if (!mine) {
     turnIndicator.classList.add('hidden');
     turnIndicator.classList.remove('burst');
-    lastTurnBurst = null;
+    lastTurnBurst = false;
     return;
   }
   turnIndicator.classList.remove('hidden');
   turnIndicator.style.setProperty('--pc', players.get(selfId)?.color || 'var(--accent)');
   turnIndicatorLabel.textContent = 'Your turn';
-  if (lastTurnBurst !== gameMeta.turn) {
-    lastTurnBurst = gameMeta.turn;
+  if (!lastTurnBurst) {
+    lastTurnBurst = true;
     turnIndicator.classList.remove('burst');
     void turnIndicator.offsetWidth; // restart the one-shot pop
     turnIndicator.classList.add('burst');
@@ -835,7 +841,7 @@ function renderRoster() {
   for (const p of players.values()) topWins = Math.max(topWins, p.wins ?? 0);
   for (const p of players.values()) {
     const tr = document.createElement('tr');
-    if (gameMeta.turn === p.id) tr.classList.add('is-turn');
+    if (gameMeta.turns.includes(p.id)) tr.classList.add('is-turn');
 
     const playerCell = document.createElement('td');
     playerCell.className = 'col-player';
@@ -862,7 +868,7 @@ function renderRoster() {
     const stateBadges = document.createElement('div');
     stateBadges.className = 'state-badges';
     if (gameMeta.master === p.id) stateBadges.append(badge('master', 'badge badge-master'));
-    if (gameMeta.turn === p.id) stateBadges.append(badge('turn', 'badge badge-turn'));
+    if (gameMeta.turns.includes(p.id)) stateBadges.append(badge('turn', 'badge badge-turn'));
     stateCell.append(stateBadges);
 
     const winsCell = document.createElement('td');
