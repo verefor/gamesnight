@@ -12,6 +12,7 @@ import { el, selectControl, settingsScreen } from './shared.js';
 import { celebrate } from '../celebrate.js';
 
 const TEAM_NAME = ['West', 'East']; // mirror of the host engine's court sides
+const OVER_DELAY_MS = 1200; // the final board stays up briefly before the result screen
 
 export class DodgeballUi {
   constructor({ root, api }) {
@@ -27,9 +28,16 @@ export class DodgeballUi {
     this.status = null;
     this.timerEl = null;
     this.overlay = null;
+    this.overTimer = null;
+  }
+
+  clearOverDelay() {
+    if (this.overTimer) clearTimeout(this.overTimer);
+    this.overTimer = null;
   }
 
   destroy() {
+    this.clearOverDelay();
     this.root.textContent = '';
     this.state = null;
     this.board = null;
@@ -42,6 +50,7 @@ export class DodgeballUi {
 
   render(state) {
     if (state.phase === 'settings') {
+      this.clearOverDelay();
       this.root.textContent = '';
       this.root.appendChild(this.buildSettings(state));
       this.board = null;
@@ -51,6 +60,26 @@ export class DodgeballUi {
       return;
     }
     if (state.phase === 'over') {
+      // The final board holds for a beat so the last knockout is seen before
+      // the result screen replaces it. With no board (reload into the result)
+      // the result screen shows immediately.
+      if (this.board && !this.overTimer) {
+        this.state = state;
+        this.updateAvatars(state);
+        this.updateBalls(state);
+        this.updateFx(state);
+        this.updateHeader(state);
+        this.overTimer = setTimeout(() => {
+          this.overTimer = null;
+          this.root.textContent = '';
+          this.root.appendChild(this.buildOver(this.state));
+          this.board = null;
+          this.avatarEls.clear();
+          this.ballEls.clear();
+        }, OVER_DELAY_MS);
+        return;
+      }
+      if (this.overTimer) return; // delay running — the board stays as it is
       this.root.textContent = '';
       this.root.appendChild(this.buildOver(state));
       this.board = null;
@@ -105,6 +134,7 @@ export class DodgeballUi {
   // ---------- shell (built once per phase) ----------
 
   buildShell(state) {
+    this.clearOverDelay();
     this.root.textContent = '';
     this.seenEvents.clear();
     this.avatarEls.clear();

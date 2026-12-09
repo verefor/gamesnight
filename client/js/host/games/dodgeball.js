@@ -146,8 +146,10 @@ class Dodgeball {
   }
 
   // Pointer stream from host.js (already validated + rate-limited there).
-  // Samples feed throw aiming; during play the sample also moves the avatar,
-  // clamped into the player's own half — the court line is host-enforced.
+  // Samples feed throw aiming; from the countdown onward the sample also
+  // moves the avatar, clamped into the player's own half — the court line is
+  // host-enforced. Moving during the countdown lets everyone take up their
+  // position in full view before the round goes live.
   cursor(id, x, y) {
     const p = this.players.get(id);
     if (!p || p.out || this.phase === 'over') return;
@@ -158,7 +160,7 @@ class Dodgeball {
     while (p.samples.length > 8 || (p.samples.length > 2 && now - p.samples[0].t > 500)) {
       p.samples.shift();
     }
-    if (this.phase === 'play') {
+    if (this.phase === 'play' || this.phase === 'countdown') {
       p.x = cx;
       p.y = cy;
     }

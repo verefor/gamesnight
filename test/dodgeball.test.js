@@ -96,13 +96,14 @@ test('dodgeball: setSettings clamps junk, ready toggles start the countdown', ()
   assert.equal(s.phase, 'play');
 });
 
-test('dodgeball: cursors are ignored during the countdown', () => {
+test('dodgeball: countdown cursors move the avatar into position', () => {
   const { s } = makeSession(['p1', 'p2']);
   s.readyAll();
   drive(s, 1);
-  cur(s, 'p1', 0.9, 0.5);
+  cur(s, 'p1', 0.9, 0.5); // 12.6 court units — over the line into the East half
   drive(s, 1);
-  assert.equal(s.players.get('p1').x, 1.2, 'avatar stays at its spawn');
+  assert.equal(s.players.get('p1').x, 6.6, 'clamped at the center line');
+  assert.equal(s.players.get('p1').y, 4.5);
   assert.equal(s.players.get('p1').samples.length, 1, 'sample still recorded for aiming');
 });
 
