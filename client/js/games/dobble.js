@@ -96,6 +96,9 @@ export class DobbleUi extends TableUi {
 
   buildTable(state) {
     const box = el('div', 'tbl table dobble');
+    // Location of every rendered card this view (seed → { loc, box }), fed to
+    // _animateCards at the end of the build.
+    this._locs = new Map();
     const head = el('div', 'tbl-head');
     head.appendChild(el('h2', 'tbl-title', '🎯 Dobble'));
     head.appendChild(el('span', 'tbl-round', MODE_NAMES[state.mode] || ''));
@@ -108,22 +111,30 @@ export class DobbleUi extends TableUi {
     box.appendChild(el('p', 'tbl-rules', MODE_RULES[state.mode] || ''));
     if (state.lastEvent) box.appendChild(el('p', 'dbl-event', state.lastEvent));
 
-    // The lock is a duration snapshot taken when the server sent this view —
-    // re-rendering the same state must not re-arm it (that would lock the
-    // player forever until unrelated traffic delivers a fresh view). Track
-    // the local expiry per state object instead.
+    // The lock and the between-rounds breather are duration snapshots taken
+    // when the server sent this view — re-rendering the same state must not
+    // re-arm them (that would lock the player forever until unrelated
+    // traffic delivers a fresh view). Track the local expiries per state
+    // object instead.
     if (this._lockState !== state) {
       this._lockState = state;
       this._lockFreeAt = state.lockedMs > 0 ? Date.now() + state.lockedMs : 0;
+      this._breakFreeAt = state.breakMs > 0 ? Date.now() + state.breakMs : 0;
     }
-    const locked = this._lockFreeAt > Date.now();
-    if (locked) {
+    const locked = this._lockFreeAt > Date.now() || this._breakFreeAt > Date.now();
+    if (this._breakFreeAt > Date.now()) {
+      const leftMs = this._breakFreeAt - Date.now();
+      box.appendChild(el('p', 'dbl-event dbl-break', `⏳ Next round in ${Math.max(1, Math.ceil(leftMs / 1000))}s`));
+    }
+    if (this._lockFreeAt > Date.now()) {
       const leftMs = this._lockFreeAt - Date.now();
       box.appendChild(el('p', 'dbl-event warn', `Wrong spot — ease off for ${Math.max(1, Math.ceil(leftMs / 1000))}s`));
+    }
+    if (locked) {
       clearTimeout(this._lockT);
       this._lockT = setTimeout(() => {
         if (this.state === state) this.render(state);
-      }, leftMs + 40);
+      }, Math.max(40, Math.max(this._lockFreeAt, this._breakFreeAt) - Date.now() + 40));
     }
 
     const symbols = state.symbols || [];
@@ -135,66 +146,86 @@ export class DobbleUi extends TableUi {
     if (state.mode === 'well' || state.mode === 'tower') {
       // Towering Inferno: the deck count takes the place of the center-card
       // label — the pile you're racing is the deck, so that's the number to watch.
+      felt.appendChild(this.opponentsRow(others, symbols, state.mode === 'well'));
       felt.appendChild(this.centerBlock(state, symbols,
         state.mode === 'tower' ? `${state.deck} in the deck` : 'Center card'));
-      felt.appendChild(this.opponentsRow(others, symbols, state.mode === 'well'));
       if (mine?.top) {
         const wrap = el('div', 'dbl-seat me');
         wrap.appendChild(el('div', 'dbl-center-label', 'Your card'));
         wrap.appendChild(this.cardEl(mine.top, symbols, {
-          pick: true, locked, onPick: (sym) => this.api.send('claim', { symbol: sym }),
+          pick: true, locked, owner: me, loc: 'me', onPick: (sym) => this.api.send('claim', { symbol: sym }),
         }));
         wrap.appendChild(el('div', 'dbl-badge',
           `${mine.cards} card${mine.cards === 1 ? '' : 's'}${state.mode === 'well' ? ' left' : ''}`));
         felt.appendChild(wrap);
       }
     } else if (state.mode === 'gift') {
-      felt.appendChild(this.centerBlock(state, symbols, `${state.deck} in the deck`));
       const row = el('div', 'dbl-row');
       for (const p of others) {
         const wrap = el('div', 'dbl-seat');
         wrap.appendChild(this.seatHead(p));
         if (p.top) {
           wrap.appendChild(this.cardEl(p.top, symbols, {
-            pick: true, locked, onPick: (sym) => this.api.send('claim', { symbol: sym, target: p.id }),
+            pick: true, locked, owner: p.id, loc: p.id, onPick: (sym) => this.api.send('claim', { symbol: sym, target: p.id }),
           }));
         }
         wrap.appendChild(el('div', 'dbl-badge', `${p.cards} cards`));
         row.appendChild(wrap);
       }
       felt.appendChild(row);
+      felt.appendChild(this.centerBlock(state, symbols, `${state.deck} in the deck`));
       if (mine?.top) {
         const wrap = el('div', 'dbl-seat me');
         wrap.appendChild(el('div', 'dbl-center-label', 'Your card'));
-        wrap.appendChild(this.cardEl(mine.top, symbols));
+        wrap.appendChild(this.cardEl(mine.top, symbols, { owner: me, loc: 'me' }));
         wrap.appendChild(el('div', 'dbl-badge', `${mine.cards} cards`));
         felt.appendChild(wrap);
       }
     } else if (state.mode === 'catch') {
-      felt.appendChild(this.centerBlock(state, symbols, `${state.deck} in the deck`));
+      // Same table order as the other modes: the other players' face-up
+      // cards, then the table (the reference card), then your own card. The
+      // scoreboard of grabbed counts sits underneath, out of the card flow.
       const row = el('div', 'dbl-row');
-      (state.periph || []).forEach((card, idx) => {
+      (state.periph || []).forEach((entry, idx) => {
+        if (entry.owner === me) return;
+        const p = (state.players || []).find((pl) => pl.id === entry.owner);
         const wrap = el('div', 'dbl-seat');
-        wrap.appendChild(this.cardEl(card, symbols, {
-          pick: true, locked, onPick: (sym) => this.api.send('claim', { symbol: sym, target: idx }),
+        if (p) wrap.appendChild(this.seatHead(p));
+        wrap.appendChild(this.cardEl(entry.card, symbols, {
+          pick: true, locked, owner: entry.owner, loc: entry.owner,
+          onPick: (sym) => this.api.send('claim', { symbol: sym, target: idx }),
         }));
         row.appendChild(wrap);
       });
       felt.appendChild(row);
+      felt.appendChild(this.centerBlock(state, symbols, `${state.deck} in the deck`));
+      const periph = state.periph || [];
+      const mineIdx = periph.findIndex((e) => e.owner === me);
+      if (mineIdx >= 0) {
+        const wrap = el('div', 'dbl-seat me');
+        wrap.appendChild(el('div', 'dbl-center-label', 'Your card'));
+        wrap.appendChild(this.cardEl(periph[mineIdx].card, symbols, {
+          pick: true, locked, owner: me, loc: 'me',
+          onPick: (sym) => this.api.send('claim', { symbol: sym, target: mineIdx }),
+        }));
+        felt.appendChild(wrap);
+      }
       felt.appendChild(this.scoreRow(state));
     } else if (state.mode === 'potato') {
       // One full-width band per player: hands grow downward only, so claims
-      // moving piles around never reflow the table sideways.
+      // moving piles around never reflow the table sideways. Bands follow the
+      // table order: other players first, your own hand last.
       const col = el('div', 'dbl-potato');
-      for (const p of state.players || []) {
+      const bands = [...(state.players || [])].sort((a, b) => (a.id === me) - (b.id === me));
+      for (const p of bands) {
         const wrap = el('div', 'dbl-seat' + (p.id === me ? ' me' : ''));
         wrap.appendChild(this.seatHead(p));
         const handRow = el('div', 'dbl-hand');
         for (const card of p.hand || []) {
           handRow.appendChild(p.id === me
-            ? this.cardEl(card, symbols)
+            ? this.cardEl(card, symbols, { owner: p.id, loc: p.id })
             : this.cardEl(card, symbols, {
-              pick: true, locked, onPick: (sym) => this.api.send('claim', { symbol: sym, target: p.id }),
+              pick: true, locked, owner: p.id, loc: p.id, onPick: (sym) => this.api.send('claim', { symbol: sym, target: p.id }),
             }));
         }
         wrap.appendChild(handRow);
@@ -209,13 +240,14 @@ export class DobbleUi extends TableUi {
         `${state.spectators.length} player${state.spectators.length === 1 ? '' : 's'} joining next game`));
     }
     box.appendChild(felt);
+    this._animateCards(state);
     return box;
   }
 
   centerBlock(state, symbols, label = 'Center card') {
     const wrap = el('div', 'dbl-seat');
     wrap.appendChild(el('div', 'dbl-center-label', label));
-    if (state.center) wrap.appendChild(this.cardEl(state.center, symbols));
+    if (state.center) wrap.appendChild(this.cardEl(state.center, symbols, { loc: 'center' }));
     return wrap;
   }
 
@@ -224,7 +256,7 @@ export class DobbleUi extends TableUi {
     for (const p of others) {
       const wrap = el('div', 'dbl-seat');
       wrap.appendChild(this.seatHead(p));
-      if (p.top) wrap.appendChild(this.cardEl(p.top, symbols, { small: true }));
+      if (p.top) wrap.appendChild(this.cardEl(p.top, symbols, { small: true, owner: p.id, loc: p.id }));
       wrap.appendChild(el('div', 'dbl-badge',
         `${p.cards} card${p.cards === 1 ? '' : 's'}${countsLeft ? ' left' : ''}`));
       row.appendChild(wrap);
@@ -252,11 +284,18 @@ export class DobbleUi extends TableUi {
   }
 
   // A card: symbol 0 in the center, 1–7 around it, each tilted and sized by
-  // the card's stable seed. `pick` makes the symbols claim buttons.
-  cardEl(card, symbols, { pick = false, locked = false, small = false, onPick } = {}) {
+  // the card's stable seed. `pick` makes the symbols claim buttons. `owner`
+  // is a player id: the card wears that player's color as a border ring.
+  // The one unowned card is catch's reference card — every other card on the
+  // table belongs to a player. `loc` names where the card sits this view —
+  // cards whose loc changed since the previous view get the one-shot burst
+  // (see _animateCards).
+  cardEl(card, symbols, { pick = false, locked = false, small = false, owner = null, loc = null, onPick } = {}) {
     measureGlyphFit(symbols);
     const seed = cardSeed(card);
-    const box = el('div', 'dbl-card' + (small ? ' small' : '') + (pick ? ' pick' : '') + (locked ? ' locked' : ''));
+    const box = el('div', 'dbl-card' + (small ? ' small' : '') + (pick ? ' pick' : '') + (locked ? ' locked' : '') + (owner ? ' owned' : ''));
+    if (owner) box.style.setProperty('--own', this.api.colorOf(owner) || '#5b6474');
+    if (loc && this._locs) this._locs.set(seed, { loc, box });
     card.forEach((sym, k) => {
       const node = pick
         ? el('button', 'dbl-sym', symbols[sym] ?? '·')
@@ -282,6 +321,35 @@ export class DobbleUi extends TableUi {
     return box;
   }
 
+  // Cards whose location changed since the previous view get the same
+  // one-shot burst as the header turn indicator. Re-renders of the same
+  // state object never re-fire, and the very first view stays quiet so a
+  // fresh table never pops everything at once.
+  _animateCards(state) {
+    if (this._animState === state) return;
+    this._animState = state;
+    const prev = this._prevLocs;
+    const cur = this._locs || new Map();
+    this._prevLocs = new Map([...cur].map(([seed, { loc }]) => [seed, loc]));
+    this._locs = null;
+    if (!prev) return;
+    for (const [seed, { loc, box }] of cur) {
+      if (prev.get(seed) === loc) continue;
+      box.classList.add('burst');
+    }
+  }
+
+  // The breather line ticks down live — the shared 500ms interval calls
+  // this, so the number follows the local expiry instead of waiting for the
+  // next server view.
+  tickTimer() {
+    super.tickTimer();
+    const node = this.root.querySelector('.dbl-break');
+    if (!node || !(this._breakFreeAt > Date.now())) return;
+    const leftMs = this._breakFreeAt - Date.now();
+    node.textContent = `⏳ Next round in ${Math.max(1, Math.ceil(leftMs / 1000))}s`;
+  }
+
   // ---------- over ----------
 
   buildOver(state) {
@@ -303,6 +371,10 @@ export class DobbleUi extends TableUi {
     clearTimeout(this._lockT);
     this._lockState = null;
     this._lockFreeAt = 0;
+    this._breakFreeAt = 0;
+    this._locs = null;
+    this._prevLocs = null;
+    this._animState = null;
     super.destroy();
   }
 }

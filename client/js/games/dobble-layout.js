@@ -60,14 +60,15 @@ export function glyphFitFromMetrics(m, R = 100, targetInk = 0.85) {
   };
 }
 
-// CSS custom properties for one symbol: ±40° tilt and a size that starts
-// from a doubled base (20% of the card width for the center symbol, 16% for
-// the ring) scaled randomly between 75% and 150%. Expressed for `cqw` units.
+// CSS custom properties for one symbol: a full-circle 0–360° tilt and a size
+// that starts from a doubled base (20% of the card width for the center
+// symbol, 16% for the ring) scaled randomly between 75% and 150%. Expressed
+// for `cqw` units.
 export function symVars(seed, k) {
   const base = k === 0 ? 20 : 16;
   const scale = 0.75 + (layoutRnd(seed, k * 2 + 1) % 76) / 100; // 0.75–1.50
   return {
-    tilt: (layoutRnd(seed, k * 2) % 81) - 40,
+    tilt: layoutRnd(seed, k * 2) % 360,
     sz: Math.round(base * scale * 10) / 10,
   };
 }

@@ -83,7 +83,7 @@ button:hover { filter: brightness(1.08); }
 
 /* ---------- global turn indicator (whole-pill beacon, see turn-demo.html G) ---------- */
 #turn-indicator {
-  position: absolute; left: 50%; transform: translateX(-50%);
+  position: absolute; left: 0; right: 0; margin-inline: auto;
   width: 300px;
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   padding: 5px 14px; border-radius: 999px; font-size: 13px; font-weight: 700;
@@ -105,13 +105,15 @@ button:hover { filter: brightness(1.08); }
   0%        { transform: scale(1);    opacity: 0.8; }
   75%, 100% { transform: scale(1.35); opacity: 0; }
 }
-/* one-shot pop when the turn lands on you */
-#turn-indicator.burst { animation: ti-burst 0.55s cubic-bezier(0.2, 0.9, 0.3, 1); }
-@keyframes ti-burst {
-  0%   { transform: translateX(-50%) scale(1);    filter: brightness(1); }
-  30%  { transform: translateX(-50%) scale(1.12); filter: brightness(1.6); }
-  100% { transform: translateX(-50%) scale(1);    filter: brightness(1); }
+/* One-shot pop shared by everything that just changed: the header turn
+   indicator when the turn lands on you, and cards that moved since the
+   previous view. Scale-only so any element can run it. */
+@keyframes pop-burst {
+  0%   { transform: scale(1);    filter: brightness(1); }
+  30%  { transform: scale(1.12); filter: brightness(1.6); }
+  100% { transform: scale(1);    filter: brightness(1); }
 }
+#turn-indicator.burst { animation: pop-burst 0.55s cubic-bezier(0.2, 0.9, 0.3, 1); }
 @media (max-width: 900px) {
   #turn-indicator { display: none !important; } /* would overlap the room chip */
 }
@@ -1314,6 +1316,11 @@ button.im-clue { font: inherit; cursor: pointer; width: auto; }
 }
 .dbl-card.small { width: 128px; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3); }
 .dbl-card.locked { opacity: 0.55; }
+/* Cards that just changed location pop with the shared one-shot burst. */
+.dbl-card.burst { animation: pop-burst 0.55s cubic-bezier(0.2, 0.9, 0.3, 1); }
+/* Owned cards wear their player's color as a border ring; table cards stay plain. */
+.dbl-card.owned { border: 4px solid var(--own, #5b6474); }
+.dbl-card.small.owned { border-width: 3px; }
 .dbl-sym, .dbl-static {
   /* Fitted square box; overrides the global button rule (width:100% +
      margin-top). Buttons and spans render identically. --fx/--dx/--dy come
@@ -1330,6 +1337,7 @@ button.im-clue { font: inherit; cursor: pointer; width: auto; }
 .dbl-card.pick .dbl-sym:hover:not(:disabled) { background: rgba(255, 214, 90, 0.45); }
 button.dbl-sym { cursor: pointer; }
 .dbl-row { display: flex; flex-wrap: wrap; gap: 18px; justify-content: center; align-items: flex-start; width: 100%; }
+.dbl-section { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; }
 .dbl-seat { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .dbl-who { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
 .dbl-hand { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 640px; }

@@ -19,7 +19,7 @@ function lcg(seed) {
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32);
 }
 
-function makeSession(ids, { settings, rng } = {}) {
+function makeSession(ids, { settings, rng, noTimer = true } = {}) {
   let ended = false;
   let aborted = null;
   const ctx = {
@@ -29,6 +29,7 @@ function makeSession(ids, { settings, rng } = {}) {
     sendViews: () => {},
     end: () => { ended = true; },
     abort: (text) => { ended = true; aborted = text; },
+    ...(noTimer ? { noTimer: true } : {}), // tests drive rounds directly
     ...(rng ? { rng } : {}),
   };
   const s = createDobble(ctx);
@@ -132,7 +133,7 @@ test('card layout: stable per card, even ring, sizes/tilts vary between cards', 
       const a = symVars(seed, k);
       const b = symVars(cardSeed([...card]), k);
       assert.deepEqual(a, b);
-      assert.ok(a.tilt >= -40 && a.tilt <= 40);
+      assert.ok(a.tilt >= 0 && a.tilt < 360);
       const base = k === 0 ? 20 : 16;
       assert.ok(a.sz >= base * 0.75 - 1e-9 && a.sz <= base * 1.5 + 1e-9,
         `size is base × 0.75–1.5 (got ${a.sz}, base ${base})`);
@@ -325,7 +326,7 @@ test('catch: rounds of reference + table cards; the reference card recycles; mos
     const v = viewOf(g, 'p1');
     assert.ok(v.periph.length >= 1, 'table cards are out');
     const idx = 0;
-    assert.equal(claim(g, 'p1', sharedSym(v.periph[idx], v.center), idx), true);
+    assert.equal(claim(g, 'p1', sharedSym(v.periph[idx].card, v.center), idx), true);
     claims++;
   }
   const v = viewOf(g, 'p1');
@@ -412,10 +413,60 @@ test('potato: a leaver cancels the round with no loss recorded', () => {
   assert.ok(v.players.every((p) => p.losses === 0), 'no loss recorded');
 });
 
+test('catch: a short breather separates rounds; claims pause during it', () => {
+  const g = makeSession(['p1', 'p2'], { settings: { mode: 'catch' }, rng: lcg(7), noTimer: false });
+  ready(g, 'p1'); ready(g, 'p2');
+  // Grab p2's card — one card left, no breather yet.
+  let v = viewOf(g, 'p1');
+  const p2Idx = v.periph.findIndex((e) => e.owner === 'p2');
+  assert.equal(claim(g, 'p1', sharedSym(v.periph[p2Idx].card, v.center), p2Idx), true);
+  v = viewOf(g, 'p1');
+  assert.equal(v.breakMs, 0, 'no breather while table cards remain');
+  // Grab the last card — the breather arms and claims pause.
+  const lastIdx = v.periph.findIndex((e) => e.owner === 'p1');
+  assert.equal(claim(g, 'p1', sharedSym(v.periph[lastIdx].card, v.center), lastIdx), true);
+  v = viewOf(g, 'p1');
+  assert.ok(v.breakMs > 0, 'breather armed after the last grab');
+  assert.equal(v.periph.length, 0, 'the table is empty during the breather');
+  assert.equal(claim(g, 'p1', 0), false, 'claims pause during the breather');
+  const roundBefore = v.round;
+  g.s.endBreak();
+  v = viewOf(g, 'p1');
+  assert.equal(v.round, roundBefore + 1, 'the breather deals the next round');
+  assert.equal(v.periph.length, 2, 'fresh face-up cards dealt');
+  assert.equal(v.breakMs, 0, 'breather cleared');
+  // No live timer may outlive the test.
+  g.s.timer.clear();
+  g.s.breakUntil = 0;
+});
+
+test('potato: a short breather separates rounds', () => {
+  const g = makeSession(['p1', 'p2', 'p3'], { settings: { mode: 'potato', potatoRounds: 2 }, rng: lcg(9), noTimer: false });
+  ready(g, 'p1'); ready(g, 'p2'); ready(g, 'p3');
+  // Each round: p1 and p3 hand their piles to p2 — only p2 holds cards, so
+  // p2 loses the round.
+  for (let k = 0; k < 2; k++) {
+    const v = viewOf(g, 'p1');
+    const sym = sharedSym(seatOf(v, 'p1').hand[0], seatOf(v, 'p2').hand[0]);
+    assert.equal(claim(g, 'p1', sym, 'p2'), true);
+    const v2 = viewOf(g, 'p3');
+    const sym2 = sharedSym(seatOf(v2, 'p3').hand[0], seatOf(v2, 'p2').hand[0]);
+    assert.equal(claim(g, 'p3', sym2, 'p2'), true);
+    const v3 = viewOf(g, 'p1');
+    if (k === 0) {
+      assert.ok(v3.breakMs > 0, 'breather armed between potato rounds');
+      g.s.endBreak();
+      assert.equal(viewOf(g, 'p1').round, 2, 'the breather starts round 2');
+    }
+  }
+  assert.ok(g.ended(), 'both rounds played — game over');
+  assert.equal(g.s.standings.find((e) => e.id === 'p2').chips, 2, 'p2 lost both rounds');
+});
+
 test('catch: with two players a leaver aborts the game', () => {
   const g = makeSession(['p1', 'p2'], { settings: { mode: 'catch' }, rng: lcg(10) });
   ready(g, 'p1'); ready(g, 'p2');
-  assert.equal(claim(g, 'p1', sharedSym(viewOf(g, 'p1').periph[0], viewOf(g, 'p1').center), 0), true);
+  assert.equal(claim(g, 'p1', sharedSym(viewOf(g, 'p1').periph[0].card, viewOf(g, 'p1').center), 0), true);
   g.s.playerLeft('p2');
   assert.ok(g.ended(), 'only one player left — abort called');
 });

@@ -24,7 +24,7 @@
 // piles (shuffled into the deck) so play continues; in catch/potato the round
 // is cancelled and re-dealt (a potato round lost to a leaver records nothing).
 
-import { clampInt, shuffle, ReadyGate } from './shared.js';
+import { clampInt, shuffle, GameTimer, ReadyGate } from './shared.js';
 import { snapshotSession, restoreSession } from '../session-snapshot.js';
 
 export const meta = {
@@ -96,6 +96,7 @@ export function buildDobbleDeck(rng = Math.random) {
 }
 
 const LOCK_MS = 1000; // wrong-claim lockout
+const INTERROUND_MS = 5000; // breather between catch/potato rounds
 const DECK_SIZE = 57;
 
 export function create(ctx) {
@@ -121,7 +122,7 @@ class Dobble {
     this.centerPile = []; // well: the dump pile (last = center card)
     this.drawPile = []; // tower/gift: undealt cards
     this.center = null; // the shared card every race is against
-    this.periph = []; // catch: face-up table cards this round
+    this.periph = []; // catch: { owner, card } — one face-up card per seat
     this.taken = new Map(); // catch: id -> cards grabbed
     this.hands = new Map(); // potato: id -> [cards] (all visible)
     this.losses = new Map(); // potato: id -> rounds lost
@@ -129,6 +130,8 @@ class Dobble {
     this.roundsTotal = 0;
     this.roundsDone = 0;
     this.lockUntil = new Map(); // id -> epoch ms of lockout end
+    this.timer = new GameTimer(); // fires the deal when a round breather ends
+    this.breakUntil = 0; // epoch ms — between-rounds breather (catch/potato)
     this.lastEvent = '';
     this.names = new Map();
     this.standings = null;
@@ -179,6 +182,8 @@ class Dobble {
     this.taken = new Map();
     this.losses = new Map();
     this.lockUntil = new Map();
+    this.timer.clear();
+    this.breakUntil = 0;
     this.centerPile = [];
     this.drawPile = [];
     this.periph = [];
@@ -222,7 +227,9 @@ class Dobble {
       return this.finish((id) => this.taken.get(id) ?? 0, { more: true, unit: 'cards' });
     }
     this.center = [...this.deck.pop()];
-    this.periph = this.deck.splice(-this.seats.size).map((c) => [...c]);
+    // One face-up card per seat, dealt in seat order so each player owns one.
+    const dealt = this.deck.splice(-this.seats.size);
+    this.periph = [...this.seats].map((pid, i) => ({ owner: pid, card: [...dealt[i]] }));
     this.round += 1;
     this.lastEvent = `Round ${this.round} — grab a table card that matches the reference!`;
   }
@@ -238,6 +245,7 @@ class Dobble {
 
   actionClaim(player, msg) {
     if (this.phase !== 'play') return false;
+    if (this.breakUntil > Date.now()) return false; // between-rounds breather
     if (this.lockUntil.get(player.id) && this.lockUntil.get(player.id) > Date.now()) return false;
     const symbol = msg.symbol;
     if (!Number.isInteger(symbol) || symbol < 0 || symbol >= SYMBOLS.length) return false;
@@ -317,12 +325,15 @@ class Dobble {
     if (!this.center) return false;
     const idx = Math.round(Number(target));
     if (!Number.isInteger(idx) || idx < 0 || idx >= this.periph.length) return false;
-    const card = this.periph[idx];
+    const card = this.periph[idx].card;
     if (!card.includes(symbol) || !this.center.includes(symbol)) return false;
     this.periph.splice(idx, 1);
     this.taken.set(player.id, (this.taken.get(player.id) ?? 0) + 1);
     this.lastEvent = `🧲 ${this.name(player.id)} grabs a card!`;
-    if (!this.periph.length) this.nextRound(); // redeal — or finish when the deck is short
+    if (!this.periph.length) {
+      this.lastEvent = `🧲 ${this.name(player.id)} grabs the last card — round ${this.round} done!`;
+      this.armBreak();
+    }
     return true;
   }
 
@@ -353,8 +364,37 @@ class Dobble {
     if (this.roundsDone >= this.roundsTotal) {
       this.finish((id) => this.losses.get(id) ?? 0, { more: false, unit: 'losses' });
     } else {
+      this.armBreak(); // the next round number + deal land when the breather ends
+    }
+  }
+
+  // Between catch/potato rounds: a short breather so the fresh deal doesn't
+  // blindside players. Claims are ignored until it ends.
+  armBreak() {
+    if (this.ctx.noTimer) return this.endBreak(); // tests drive rounds directly
+    this.breakUntil = Date.now() + INTERROUND_MS;
+    this.timer.arm(INTERROUND_MS, () => this.phase === 'play' && this.breakUntil > 0, () => this.endBreak());
+  }
+
+  endBreak() {
+    this.breakUntil = 0;
+    this.timer.clear();
+    if (this.phase !== 'play') return;
+    if (this.mode === 'catch') {
+      this.nextRound(); // redeal — or finish when the deck is short
+    } else if (this.mode === 'potato') {
       this.round += 1;
       this.dealPotato();
+    }
+    this.ctx.sendViews();
+  }
+
+  // Re-arm the breather a host migration froze: the raw timeout died with
+  // the old host's tab, the deadline survived the snapshot. An expired
+  // deadline fires immediately (delay 0, phase-guarded).
+  resume() {
+    if (this.phase === 'play' && this.breakUntil > 0) {
+      this.timer.rearm(() => this.phase === 'play' && this.breakUntil > 0, () => this.endBreak());
     }
   }
 
@@ -420,14 +460,15 @@ class Dobble {
       this.lastEvent = `${this.name(id)} left — their cards return to the deck.`;
     } else if (this.mode === 'catch') {
       // Cancel the round: table cards go back into the deck and it re-deals
-      // (nextRound recycles the reference card itself).
-      if (this.periph.length) this.deck.push(...this.periph);
+      // (nextRound recycles the reference card itself). Mid-breather, the
+      // breather's end does the redeal — dealing here too would double-deal.
+      if (this.periph.length) this.deck.push(...this.periph.map((p) => p.card));
       this.periph = [];
       shuffle(this.deck, this.rng);
-      this.nextRound();
+      if (!this.breakUntil) this.nextRound();
     } else if (this.mode === 'potato') {
       this.hands.delete(id); // their cards leave play; the round re-deals
-      this.dealPotato();
+      if (!this.breakUntil) this.dealPotato(); // mid-breather: the end re-deals
     }
   }
 
@@ -453,8 +494,9 @@ class Dobble {
       deck: this.mode === 'well' ? this.centerPile.length : this.deck.length,
       lastEvent: this.lastEvent,
       lockedMs: Math.max(0, (this.lockUntil.get(id) ?? 0) - Date.now()),
+      breakMs: Math.max(0, this.breakUntil - Date.now()),
       center: this.center ? [...this.center] : null,
-      periph: this.mode === 'catch' ? this.periph.map((c) => [...c]) : undefined,
+      periph: this.mode === 'catch' ? this.periph.map((p) => ({ owner: p.owner, card: [...p.card] })) : undefined,
       round: this.round || undefined,
       roundsTotal: this.mode === 'potato' ? this.roundsTotal : undefined,
       players: [...this.seats].map((pid) => ({
