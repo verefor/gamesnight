@@ -1,22 +1,21 @@
 // Liar's Dice: the classic bluffing game. Everyone rolls five dice and keeps
 // them hidden; on your turn you either raise the bid — a quantity of a face
-// across ALL dice at the table, where ones are wild — or call "Liar!" on the
-// current bid. The dice are revealed: if the bid was at least met, the
-// challenger loses a die; otherwise the bidder does. Whoever loses a die
-// starts the next round with everything rerolled. A player with no dice is
-// out; the last player with dice wins.
+// across ALL dice at the table — or call "Liar!" on the current bid. The dice
+// are revealed: if the bid was at least met, the challenger loses a die;
+// otherwise the bidder does. Whoever loses a die starts the next round with
+// everything rerolled. A player with no dice is out; the last player with
+// dice wins.
 //
 // On launch there is a settings page (phase 'settings') where any player can
-// configure the table — dice per player, whether ones are wild and the turn
-// timer. When everyone is ready the first round rolls.
+// configure the table — dice per player and the turn timer. When everyone is
+// ready the first round rolls.
 //
 // Privacy: dice are private. A player's view contains their own dice only;
 // everyone else appears as a die count. Dice only become public at a
 // challenge reveal, which is the point of the game.
 //
 // Bidding rules: a raise must increase the quantity (any face), or keep the
-// quantity and raise the face. A ones bid counts ones only and can only be
-// raised by a higher quantity of ones.
+// quantity and raise the face.
 //
 // Play flow: settings → play (bids and challenges) → reveal (dice public,
 // short intermission) → play … → over. The game ends once one player or
@@ -40,7 +39,6 @@ export const meta = {
 
 export const DEFAULT_SETTINGS = {
   diceCount: 5, // dice every player starts with (and late joiners would get)
-  onesWild: false, // 1s count toward every face except a ones bid (off by default)
   turnSeconds: 30, // per-turn timer; 0 = off
 };
 
@@ -50,7 +48,6 @@ export function clampSettings(patch, prev = DEFAULT_SETTINGS) {
   const out = {};
   if (!patch || typeof patch !== 'object') return out;
   if (patch.diceCount !== undefined) out.diceCount = clampInt(patch.diceCount, 1, 5, prev.diceCount);
-  if (patch.onesWild !== undefined) out.onesWild = Boolean(patch.onesWild);
   if (patch.turnSeconds !== undefined) out.turnSeconds = clampInt(patch.turnSeconds, 0, 300, prev.turnSeconds);
   return out;
 }
@@ -61,7 +58,6 @@ export const FACE_NAMES = { 1: 'ones', 2: 'twos', 3: 'threes', 4: 'fours', 5: 'f
 export function canRaise(qty, face, prev) {
   if (!Number.isInteger(qty) || !Number.isInteger(face) || qty < 1 || face < 1 || face > 6) return false;
   if (!prev) return true;
-  if (prev.face === 1) return face === 1 && qty > prev.qty; // ones only go up in ones
   return qty > prev.qty || (qty === prev.qty && face > prev.face);
 }
 
@@ -214,13 +210,12 @@ class LiarsDice {
     return this.activeIds().reduce((sum, id) => sum + (this.counts.get(id) ?? 0), 0);
   }
 
-  // How many dice actually show `face` across all live dice. Ones are wild:
-  // they count toward every face except a bid ON ones.
+  // How many dice actually show `face` across all live dice.
   actualCount(face) {
     let n = 0;
     for (const id of this.activeIds()) {
       for (const d of this.dice.get(id) ?? []) {
-        if (d === face || (this.settings.onesWild && face !== 1 && d === 1)) n++;
+        if (d === face) n++;
       }
     }
     return n;
@@ -263,7 +258,7 @@ class LiarsDice {
     this.counts.set(loserId, Math.max(0, (this.counts.get(loserId) ?? 0) - 1));
     this.addLog(
       `${this.name(challengerId)} calls Liar on ${qty} × ${FACE_NAMES[face]} — ` +
-      `${actual} on the table${this.settings.onesWild && face !== 1 ? ' (ones wild)' : ''}. ` +
+      `${actual} on the table. ` +
       `${truthful ? 'The bid was good!' : 'The bid was a bluff!'} ` +
       `${this.name(loserId)} loses a die.`,
     );

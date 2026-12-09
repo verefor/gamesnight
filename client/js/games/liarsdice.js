@@ -37,10 +37,6 @@ export class LiarsDiceUi extends TableUi {
         { v: 1, label: '1 die' }, { v: 2, label: '2 dice' }, { v: 3, label: '3 dice' },
         { v: 4, label: '4 dice' }, { v: 5, label: '5 dice (classic)' },
       ], s.diceCount, (v) => send('diceCount')(Number(v))) },
-      { label: 'Ones are wild', control: selectControl([
-        { v: 'on', label: 'On — they count toward every other face' },
-        { v: 'off', label: 'Off' },
-      ], s.onesWild ? 'on' : 'off', (v) => send('onesWild')(v === 'on')) },
       { label: 'Turn timer', control: selectControl([
         { v: 0, label: 'Off' }, { v: 15, label: '15 seconds' },
         { v: 30, label: '30 seconds' }, { v: 60, label: '60 seconds' },
@@ -50,7 +46,7 @@ export class LiarsDiceUi extends TableUi {
       title: '🎲 Liar\u2019s Dice — table settings',
       subtitle: 'Anyone can tweak the table. The first roll starts once everyone is ready.',
       notes: [
-        { title: 'How to play', text: 'Everyone rolls dice only they can see. On your turn, bid how many of a face you think are on the whole table — or call Liar! on the current bid and the dice are revealed. A raise must go up in quantity, or keep the quantity and raise the face. With ones wild, each 1 counts toward every face except a bid on ones itself, and a ones bid can only be raised with more ones. Whoever loses the challenge loses a die and opens the next round; run out of dice and you are out. Last dice standing wins.' },
+        { title: 'How to play', text: 'Everyone rolls dice only they can see. On your turn, bid how many of a face you think are on the whole table — or call Liar! on the current bid and the dice are revealed. A raise must go up in quantity, or keep the quantity and raise the face. Whoever loses the challenge loses a die and opens the next round; run out of dice and you are out. Last dice standing wins.' },
       ],
       rows,
       ready: {
@@ -76,7 +72,7 @@ export class LiarsDiceUi extends TableUi {
     const felt = el('div', 'tbl-felt');
     const rs = state.settings;
     felt.appendChild(el('div', 'tbl-rules',
-      `${rs.onesWild ? 'Ones are wild' : 'Ones are plain'} · raise the bid or call Liar! · ` +
+      'raise the bid or call Liar! · ' +
       'the challenge loser loses a die — last dice standing wins'));
     felt.appendChild(this.buildBid(state));
     felt.appendChild(this.buildSeats(state));
@@ -180,7 +176,6 @@ export class LiarsDiceUi extends TableUi {
     box.appendChild(grid);
     box.appendChild(el('div', 'ld-reveal-count',
       `${rv.actual} × ${FACE_NAMES[rv.bid.face]} on the table` +
-      (state.settings.onesWild && rv.bid.face !== 1 ? ' (ones count toward it)' : '') +
       ` — ${this.api.nameOf(rv.loser) || 'someone'} loses a die.`));
     return box;
   }
@@ -207,27 +202,56 @@ export class LiarsDiceUi extends TableUi {
       return box;
     }
 
-    const actions = el('div', 'tbl-actions');
-    const qty = selectControl(
-      Array.from({ length: state.diceTotal }, (_, i) => ({ v: i + 1, label: String(i + 1) })),
-      Math.min((state.bid?.qty ?? 0) + 1, state.diceTotal),
-      (v) => { this.selQty = Number(v); },
-    );
-    const face = selectControl(
-      [1, 2, 3, 4, 5, 6].map((f) => ({ v: f, label: `${f} — ${FACE_NAMES[f]}` })),
-      state.bid?.face ?? 2,
-      (v) => { this.selFace = Number(v); },
-    );
-    qty.setAttribute('aria-label', 'Quantity');
-    face.setAttribute('aria-label', 'Face');
-    this.selQty = Number(qty.value);
-    this.selFace = Number(face.value);
+    // Mirror of the host's raise rule (canRaise in the game's host module):
+    // a raise must go up in quantity, or keep the quantity and raise the
+    // face, and never bid more dice than the table holds.
+    const canRaise = (qty, face) => {
+      if (!Number.isInteger(qty) || !Number.isInteger(face) || qty < 1 || face < 1 || face > 6) return false;
+      if (qty > state.diceTotal) return false;
+      if (!state.bid) return true;
+      return qty > state.bid.qty || (qty === state.bid.qty && face > state.bid.face);
+    };
+    // A bid of every table die × sixes admits no raise — Liar! is the only
+    // legal move. Showing bid controls there would reject every click
+    // silently, so they give way to a call-out instead.
+    const raiseExists = !state.bid || state.bid.qty < state.diceTotal || state.bid.face < 6;
 
-    const bidBtn = el('button', 'tbl-act', state.bid ? 'Raise the bid' : 'Open the bid');
-    bidBtn.type = 'button';
-    bidBtn.addEventListener('click', () =>
-      this.api.send('bid', { qty: this.selQty, face: this.selFace }));
-    actions.append(qty, face, bidBtn);
+    const actions = el('div', 'tbl-actions');
+    if (raiseExists) {
+      // Defaults form the lowest legal bid: an opening bid starts at
+      // 1 × ones; on a raise the quantity goes up while it can, otherwise the
+      // face (the bid quantity is already the table maximum).
+      const qtyUp = !state.bid || state.bid.qty < state.diceTotal;
+      const qty = selectControl(
+        Array.from({ length: state.diceTotal }, (_, i) => ({ v: i + 1, label: String(i + 1) })),
+        qtyUp ? Math.min((state.bid?.qty ?? 0) + 1, state.diceTotal) : state.bid.qty,
+        (v) => { this.selQty = Number(v); syncBid(); },
+      );
+      const face = selectControl(
+        [1, 2, 3, 4, 5, 6].map((f) => ({ v: f, label: `${f} — ${FACE_NAMES[f]}` })),
+        qtyUp ? (state.bid?.face ?? 1) : state.bid.face + 1,
+        (v) => { this.selFace = Number(v); syncBid(); },
+      );
+      qty.setAttribute('aria-label', 'Quantity');
+      face.setAttribute('aria-label', 'Face');
+      this.selQty = Number(qty.value);
+      this.selFace = Number(face.value);
+
+      const bidBtn = el('button', 'tbl-act', state.bid ? 'Raise the bid' : 'Open the bid');
+      bidBtn.type = 'button';
+      const syncBid = () => {
+        bidBtn.disabled = !canRaise(this.selQty, this.selFace);
+        bidBtn.title = bidBtn.disabled
+          ? 'A raise must go up in quantity, or keep the quantity and raise the face'
+          : '';
+      };
+      syncBid();
+      bidBtn.addEventListener('click', () =>
+        this.api.send('bid', { qty: this.selQty, face: this.selFace }));
+      actions.append(qty, face, bidBtn);
+    } else {
+      box.appendChild(el('p', 'tbl-note', 'No raise is possible — call Liar!'));
+    }
 
     if (state.bid && state.bid.by !== this.api.me) {
       const liar = el('button', 'tbl-act-alt ld-liar', 'Liar!');

@@ -56,32 +56,29 @@ const until = async (fn, ms = 5000) => {
   }
 };
 
-test('clampSettings: dice count clamped, ones wild boolean, timer clamped', () => {
+test('clampSettings: dice count clamped, timer clamped', () => {
   assert.deepEqual(clampSettings({ diceCount: 3 }), { diceCount: 3 });
   assert.deepEqual(clampSettings({ diceCount: 99 }), { diceCount: 5 });
   assert.deepEqual(clampSettings({ diceCount: 0 }), { diceCount: 1 });
-  assert.deepEqual(clampSettings({ onesWild: 'yes' }), { onesWild: true });
-  assert.deepEqual(clampSettings({ onesWild: 0 }), { onesWild: false });
   assert.deepEqual(clampSettings({ turnSeconds: -5 }), { turnSeconds: 0 });
   assert.deepEqual(clampSettings({ turnSeconds: 9999 }), { turnSeconds: 300 });
   assert.deepEqual(clampSettings({ nonsense: 'x' }), {});
 });
 
-test('canRaise: quantity up, same quantity higher face, strict ones', () => {
+test('canRaise: quantity up, same quantity higher face', () => {
   assert.equal(canRaise(1, 2, null), true, 'opening bid is free');
   assert.equal(canRaise(0, 2, null), false);
   assert.equal(canRaise(3, 7, null), false);
-  // plain face: raise quantity or the face
+  // raise quantity or the face
   assert.equal(canRaise(4, 2, { qty: 3, face: 4 }), true, 'more of anything');
   assert.equal(canRaise(3, 5, { qty: 3, face: 4 }), true, 'same qty, higher face');
   assert.equal(canRaise(3, 4, { qty: 3, face: 4 }), false, 'same bid');
   assert.equal(canRaise(2, 6, { qty: 3, face: 4 }), false, 'lower quantity');
   assert.equal(canRaise(3, 3, { qty: 3, face: 4 }), false, 'lower face');
-  // a ones bid only goes up in ones
-  assert.equal(canRaise(3, 1, { qty: 2, face: 1 }), true);
-  assert.equal(canRaise(2, 1, { qty: 2, face: 1 }), false);
-  assert.equal(canRaise(2, 2, { qty: 2, face: 1 }), false, 'no same-qty conversion');
-  assert.equal(canRaise(5, 2, { qty: 2, face: 1 }), false, 'no conversion at all');
+  assert.equal(canRaise(3, 1, { qty: 2, face: 1 }), true, 'more ones');
+  assert.equal(canRaise(2, 1, { qty: 2, face: 1 }), false, 'same bid');
+  assert.equal(canRaise(2, 2, { qty: 2, face: 1 }), true, 'same qty, higher face');
+  assert.equal(canRaise(5, 2, { qty: 2, face: 1 }), true, 'higher quantity');
 });
 
 test('liarsdice: settings phase, ready gate, roll, privacy', () => {
@@ -134,23 +131,43 @@ test('liarsdice: bidding legality enforced at the table', () => {
   assert.equal(s.view('p1').turn, 'p2');
 });
 
-test('liarsdice: ones bids only rise in ones', () => {
+test('liarsdice: ones bids raise like any other face', () => {
   const { s } = makeSession([P('p1'), P('p2')], { rng: rngFromFaces([1, 3, 5, 2, 6, 4]) });
   ready(s, 'p1');
   ready(s, 'p2');
   bid(s, 'p1', 2, 1);
-  assert.equal(s.action(P('p2'), { action: 'bid', qty: 2, face: 2 }), false, 'no same-qty conversion');
-  assert.equal(s.action(P('p2'), { action: 'bid', qty: 5, face: 3 }), false, 'no conversion at all');
-  bid(s, 'p2', 3, 1);
-  assert.equal(s.action(P('p1'), { action: 'bid', qty: 3, face: 4 }), false, 'ones stay ones');
-  bid(s, 'p1', 4, 1);
+  bid(s, 'p2', 2, 2);
+  assert.equal(s.action(P('p1'), { action: 'bid', qty: 2, face: 1 }), false, 'face must go up');
+  bid(s, 'p1', 2, 4);
+});
+
+test('liarsdice: the maximum bid admits no raise, challenging is the only move', () => {
+  // Once the bid is every table die × sixes, no raise exists: the client
+  // renders no bid controls here, and the host must refuse every bid the
+  // on-turn player could still send while leaving the challenge open.
+  const { s } = makeSession([P('p1'), P('p2')], {
+    rng: rngFromFaces([2, 5, 3, 6, 1, 4]),
+    settings: { turnSeconds: 0 },
+    revealMs: 40,
+  });
+  ready(s, 'p1');
+  ready(s, 'p2');
+  bid(s, 'p1', 9, 6);
+  bid(s, 'p2', 10, 6);
+  assert.deepEqual(s.view('p1').bid, { qty: 10, face: 6, by: 'p2' });
+  assert.equal(s.action(P('p1'), { action: 'bid', qty: 10, face: 6 }), false, 'same bid refused');
+  assert.equal(s.action(P('p1'), { action: 'bid', qty: 10, face: 5 }), false, 'same qty, lower face refused');
+  assert.equal(s.action(P('p1'), { action: 'bid', qty: 9, face: 6 }), false, 'lower quantity refused');
+  assert.equal(s.view('p1').turn, 'p1', 'the turn is unchanged — every bid was refused');
+  challenge(s, 'p1');
+  assert.equal(s.view('p1').phase, 'reveal', 'the challenge resolves the dead-end bid');
 });
 
 test('liarsdice: truthful bid: the challenger loses a die, loser opens next', async () => {
-  // Every die shows 1; with ones wild, 6 × threes is met by ten wild ones.
+  // Every die shows 3, so 6 × threes is met by ten threes on the table.
   const { s } = makeSession([P('p1'), P('p2')], {
-    rng: () => 0,
-    settings: { turnSeconds: 0, onesWild: true },
+    rng: () => (3 - 1) / 6 + 0.01,
+    settings: { turnSeconds: 0 },
     revealMs: 40,
   });
   ready(s, 'p1');
@@ -161,12 +178,12 @@ test('liarsdice: truthful bid: the challenger loses a die, loser opens next', as
   let v = s.view('p1');
   assert.equal(v.phase, 'reveal');
   assert.equal(v.turn, null);
-  assert.equal(v.reveal.truthful, true, 'wild ones made the bid good');
+  assert.equal(v.reveal.truthful, true, 'ten threes made the bid good');
   assert.equal(v.reveal.actual, 10);
   assert.equal(v.reveal.loser, 'p2');
   assert.equal(v.reveal.winner, 'p1');
   assert.equal(v.reveal.dice.length, 2, 'every live die is public at the reveal');
-  assert.deepEqual(v.reveal.dice.find((d) => d.id === 'p1').dice, [1, 1, 1, 1, 1]);
+  assert.deepEqual(v.reveal.dice.find((d) => d.id === 'p1').dice, [3, 3, 3, 3, 3]);
   assert.ok(v.log.some((l) => l.includes('calls Liar')));
   assert.ok(v.log.some((l) => l.includes('P2 loses a die')));
 
@@ -187,10 +204,10 @@ test('liarsdice: truthful bid: the challenger loses a die, loser opens next', as
 });
 
 test('liarsdice: bluff called: the bidder loses a die', async () => {
-  // Ones plain, every die a 1: 2 × sixes is a bluff.
+  // Every die a 1: 2 × sixes is a bluff.
   const { s } = makeSession([P('p1'), P('p2')], {
     rng: () => 0,
-    settings: { turnSeconds: 0, onesWild: false },
+    settings: { turnSeconds: 0 },
     revealMs: 40,
   });
   ready(s, 'p1');
@@ -210,7 +227,7 @@ test('liarsdice: bluff called: the bidder loses a die', async () => {
 test('liarsdice: losing your last die ends the game, last dice standing wins', async () => {
   const { s, ended } = makeSession([P('p1'), P('p2')], {
     rng: () => 0,
-    settings: { diceCount: 1, onesWild: false, turnSeconds: 0 },
+    settings: { diceCount: 1, turnSeconds: 0 },
     revealMs: 40,
   });
   ready(s, 'p1');
@@ -240,7 +257,7 @@ test('liarsdice: elimination is not re-announced on later reveals', async () => 
   // repeat the announcement.
   const { s } = makeSession([P('p1'), P('p2'), P('p3')], {
     rng: () => 0,
-    settings: { diceCount: 1, onesWild: false, turnSeconds: 0 },
+    settings: { diceCount: 1, turnSeconds: 0 },
     revealMs: 40,
   });
   ready(s, 'p1');
@@ -275,7 +292,7 @@ test('liarsdice: turn timer auto-opens a bid for AFK players', async () => {
 
   // The next AFK turn challenges the live bid.
   await until(() => s.view('p1').phase === 'reveal', 10000);
-  assert.equal(s.view('p1').reveal.loser, 'p2', '1 × ones is met by ten wild ones');
+  assert.equal(s.view('p1').reveal.loser, 'p2', '1 × ones is met by ten ones');
 });
 
 test('liarsdice: leavers leave with their dice, the game continues', () => {
@@ -340,7 +357,7 @@ test('liarsdice: reveal shows the counted dice even when the loser busts out', a
   // Mirror image: a bluff where the BIDDER busts out — their dice stay visible.
   const s2 = makeSession([P('p1'), P('p2')], {
     rng: () => 0,
-    settings: { diceCount: 1, onesWild: false, turnSeconds: 0 },
+    settings: { diceCount: 1, turnSeconds: 0 },
     revealMs: 40,
   }).s;
   ready(s2, 'p1');
