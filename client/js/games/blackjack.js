@@ -285,7 +285,7 @@ export class BlackjackUi extends TableUi {
     if (!state.winners?.length) title = '💀 Everyone busted — the house wins';
     else if (state.winners.includes(this.api.me)) title = '🏆 You win!';
     else title = `🏆 ${winnerNames.join(' & ')} win${state.winners.length > 1 ? '' : 's'}!`;
-    box.appendChild(el('h2', 'tbl-title ' + (state.winners?.length ? 'win' : 'lose'), title));
+    box.appendChild(el('h2', 'tbl-title ' + (state.winners?.includes(this.api.me) ? 'win' : 'lose'), title));
 
     box.appendChild(standingsList({ entries: state.standings, winners: state.winners, lookups }));
     box.appendChild(el('p', 'hm-hint', 'Vote below on what happens next.'));

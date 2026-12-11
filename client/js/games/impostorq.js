@@ -410,7 +410,8 @@ export class ImpostorQUi extends TableUi {
     const r = state.result || {};
     celebrate(r.winners, this.api.me, 'impostorq');
     const box = el('div', 'tbl over impostor');
-    const title = el('h2', 'tbl-title ' + (r.impostorWon ? 'lose' : 'win'));
+    const youWon = (r.winners || []).includes(this.api.me);
+    const title = el('h2', 'tbl-title ' + (youWon ? 'win' : 'lose'));
     title.textContent = r.impostorWon
       ? (r.impostorCaught ? '💀 Caught — but the impostor guessed it!' : '💀 The impostor got away')
       : '🎉 The impostor was caught!';

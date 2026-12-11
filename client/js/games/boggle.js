@@ -172,7 +172,7 @@ export class BoggleUi {
     const win = result.winners.includes(this.api.me);
     const box = el('div', 'boggle over');
     const names = result.winners.map((id) => this.api.nameOf(id) || '?').join(' & ');
-    box.appendChild(el('h2', 'bg-title ' + (names ? 'win' : 'lose'), names ? `🏆 ${names}` : "Time's up!"));
+    box.appendChild(el('h2', 'bg-title ' + (win ? 'win' : 'lose'), names ? `🏆 ${names}` : "Time's up!"));
     box.appendChild(el('p', 'bg-sub', win ? 'You found the top words!' : 'All words revealed — shared words score nothing.'));
 
     // Score rows (place medal, pip, name, score) — the shared standings list.

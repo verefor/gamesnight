@@ -266,7 +266,8 @@ export class MafiaUi extends TableUi {
     const r = state.result || {};
     celebrate(r.winners, this.api.me, 'mafia');
     const box = el('div', 'tbl over mafia');
-    const title = el('h2', 'tbl-title ' + (r.winner === 'mafia' ? 'lose' : 'win'));
+    const youWon = (r.winners || []).includes(this.api.me);
+    const title = el('h2', 'tbl-title ' + (youWon ? 'win' : 'lose'));
     title.textContent = r.winner === 'mafia' ? '🔪 The Mafia win!' : '🎉 The town wins!';
     box.appendChild(title);
 

@@ -340,7 +340,7 @@ export class DodgeballUi {
       titleCls = 'win';
     } else {
       title = `🏆 ${TEAM_NAME[winnerTeam]} wins!`;
-      titleCls = 'win';
+      titleCls = 'lose';
     }
     box.appendChild(el('h2', 'gr-title ' + titleCls, title));
 

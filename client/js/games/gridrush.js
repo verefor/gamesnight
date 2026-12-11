@@ -197,7 +197,7 @@ export class GridRushUi {
       titleCls = 'win';
     } else {
       title = `🏆 ${winnerNames.join(' & ')} win${result.winners.length > 1 ? '' : 's'}!`;
-      titleCls = 'win';
+      titleCls = 'lose';
     }
     box.appendChild(el('h2', 'gr-title ' + titleCls, title));
 

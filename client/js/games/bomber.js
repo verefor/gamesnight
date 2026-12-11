@@ -241,6 +241,7 @@ export class BomberUi {
     let titleCls = '';
     if (result.draw) {
       title = '🤝 Draw — nobody wins';
+      titleCls = 'lose';
     } else if (!result.winners.length) {
       title = '💥 Nobody survived';
       titleCls = 'lose';
@@ -249,7 +250,7 @@ export class BomberUi {
       titleCls = 'win';
     } else {
       title = `🏆 ${winnerNames.join(' & ')} win${result.winners.length > 1 ? '' : 's'}!`;
-      titleCls = result.winners.length ? 'win' : 'lose';
+      titleCls = 'lose';
     }
     box.appendChild(el('h2', 'bm-title ' + titleCls, title));
 

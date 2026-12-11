@@ -264,7 +264,7 @@ export class ScattergoriesUi extends TableUi {
     const win = result.winners.includes(this.api.me);
     const box = el('div', 'scattergories over');
     const names = result.winners.map((id) => this.api.nameOf(id) || '?').join(' & ');
-    box.appendChild(el('h2', 'bg-title ' + (names ? 'win' : 'lose'),
+    box.appendChild(el('h2', 'bg-title ' + (win ? 'win' : 'lose'),
       names ? `🏆 ${names}` : 'Everyone matched — no winner!'));
     box.appendChild(el('p', 'bg-sub', win ? 'You beat the duplicates!' : 'All rounds played — answers compared.'));
 

@@ -462,7 +462,8 @@ export class SecretHitlerUi extends TableUi {
     const r = state.result || {};
     celebrate(r.winners, this.api.me, 'secrethitler');
     const box = el('div', 'tbl over secrethitler');
-    const title = el('h2', 'tbl-title ' + (r.winner === 'fascist' ? 'lose' : 'win'));
+    const youWon = (r.winners || []).includes(this.api.me);
+    const title = el('h2', 'tbl-title ' + (youWon ? 'win' : 'lose'));
     title.textContent = r.winner === 'fascist' ? '🔴 The Fascists win!' : '🎉 The Liberals win!';
     box.appendChild(title);
 

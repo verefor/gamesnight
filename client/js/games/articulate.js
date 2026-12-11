@@ -118,7 +118,7 @@ export class ArticulateUi extends DrawCanvas {
       const win = result.winners.includes(this.api.me);
       const names = result.winners.map((id) => this.api.nameOf(id) || '?').join(' & ');
       const box = el('div', 'articulate over');
-      box.appendChild(el('h2', 'gp-title ' + (names ? 'win' : 'lose'), names ? `🏆 ${names}` : 'Game over!'));
+      box.appendChild(el('h2', 'gp-title ' + (win ? 'win' : 'lose'), names ? `🏆 ${names}` : 'Game over!'));
       box.appendChild(el('p', 'gp-sub', win ? 'You guessed your way to the top!' : 'All pictures drawn — most points wins.'));
       box.appendChild(standingsList({
         entries: result.entries,
