@@ -260,7 +260,11 @@ class Hangman {
       phase: this.phase,
       role: isMaster ? 'master' : 'guesser',
       master: this.masterId,
-      turn: this.phase === 'guess' ? this.currentGuesserId() : null,
+      // The master owes the secret word during setup; the current guesser
+      // holds the turn once guessing starts.
+      turn: this.phase === 'guess' ? this.currentGuesserId()
+        : this.phase === 'setup' ? this.masterId
+        : null,
       round: this.round,
       totalRounds: this.turnOrder.length,
       scores: Object.fromEntries(this.scores),

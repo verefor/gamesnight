@@ -200,7 +200,8 @@ class GridRush {
         ? Math.max(0, Math.ceil((ROUND_TICKS - (this.tickN - COUNTDOWN_TICKS)) / 10))
         : null,
       spectators: [...this.spectators],
-      turn: null,
+      // Everyone claims tiles at once while the round is live.
+      turn: this.phase === 'play' ? [...this.scores.keys()] : null,
       master: null,
     };
     const me = this.scores.get(id);

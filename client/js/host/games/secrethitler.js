@@ -788,8 +788,10 @@ class SecretHitler {
         dead: !this.alive.has(pid),
       })),
       // Single actor per phase: president nominates & wields powers, chancellor
-      // discards/enacts; the vote phase is collective so nobody "holds" it.
-      turn: this.phase === 'election' || this.phase === 'action' ? this.presidentId
+      // discards/enacts; the cabinet vote is collective — everyone holds the
+      // turn until they have voted.
+      turn: this.phase === 'vote' ? this.living()
+        : this.phase === 'election' || this.phase === 'action' ? this.presidentId
         : this.phase === 'legislate' ? (this.step === 'chancellor' ? this.chancellorId : this.presidentId)
         : null,
       spectators: rosterIds.filter((pid) => !this.seated.has(pid)).map((pid) => ({ id: pid })),

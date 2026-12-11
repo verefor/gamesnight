@@ -380,7 +380,11 @@ class Bomber {
         : null,
       drawOffers: [...this.drawOffers],
       spectators: [...this.spectators],
-      turn: null,
+      // The arena is shared — every living player holds the turn from the
+      // positioning countdown through the round.
+      turn: this.phase === 'play' || this.phase === 'countdown'
+        ? [...this.players.values()].filter((p) => p.alive).map((p) => p.id)
+        : null,
       master: null,
     };
     if (me) base.you = { alive: me.alive, bombs: me.bombsMax, range: me.range, speed: me.speedLvl };

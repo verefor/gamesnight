@@ -127,8 +127,9 @@ test('impostorq: hidden mode - the impostor view is indistinguishable from crew'
 test('impostorq: typed questions - rotation, public Q&A and the bounce-back rule', () => {
   const { s } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0 });
   readyAll(s, ['p1', 'p2', 'p3']);
-  const first = s.view('p1').turn;
+  const first = s.view('p1').turn[0];
   assert.ok(first, 'a turn holder is seated');
+  assert.deepEqual(s.view('p1').turn, [first], 'only the asker is on turn before asking');
   assert.equal(s.view(first).isMyTurn, true);
   const others = ['p1', 'p2', 'p3'].filter((id) => id !== first);
   assert.deepEqual([...s.view(first).targets].sort(), others, 'everyone else is a valid first target');
@@ -141,6 +142,8 @@ test('impostorq: typed questions - rotation, public Q&A and the bounce-back rule
 
   assert.equal(ask(s, first, others[0], 'Is yours a drink?'), true);
   assert.equal(s.view(first).answering, others[0], 'the target owes the answer');
+  // Typed mode: the asker's part is done — only the answerer stays on turn.
+  assert.deepEqual(s.view('p1').turn, [others[0]]);
   const entry = s.view(first).qa[0];
   assert.equal(entry.asker, first);
   assert.equal(entry.target, others[0]);
@@ -152,12 +155,12 @@ test('impostorq: typed questions - rotation, public Q&A and the bounce-back rule
   assert.equal(answer(s, others[0], 'Sometimes, yes'), true);
   assert.equal(s.view(first).qa[0].answer, 'Sometimes, yes', 'the answer is public');
   assert.equal(s.view(first).answering, null);
-  const second = s.view(first).turn;
+  const second = s.view(first).turn[0];
   assert.notEqual(second, first, 'the turn rotated on');
   assert.deepEqual([...s.view(second).targets].sort(), [first, others[0]].sort(), 'a bystander may ask anyone');
   assert.equal(ask(s, second, others[0], 'And yours?'), true);
   assert.equal(answer(s, others[0], 'Nope'), true);
-  const third = s.view(second).turn;
+  const third = s.view(second).turn[0];
   assert.equal(third, others[0], 'the rotation continues around the table');
   assert.ok(!s.view(third).targets.includes(second), 'the asker cannot be asked back immediately');
   assert.equal(ask(s, third, second, 'Bounce back?'), false, 'the bounce-back is blocked');
@@ -168,13 +171,13 @@ test('impostorq: typed questions - rotation, public Q&A and the bounce-back rule
 test('impostorq: untyped mode - ask without text, the asker ends the exchange', () => {
   const { s } = makeSession([P('p1'), P('p2'), P('p3')], { rng: () => 0, settings: { typedQa: false } });
   readyAll(s, ['p1', 'p2', 'p3']);
-  const first = s.view('p1').turn;
+  const first = s.view('p1').turn[0];
   const others = ['p1', 'p2', 'p3'].filter((id) => id !== first);
   assert.equal(ask(s, first, others[0]), true, 'no question text needed');
   assert.equal(ask(s, first, others[1]), false, 'one exchange at a time');
   assert.equal(done(s, others[0]), false, 'only the asker ends the exchange');
   assert.equal(done(s, first), true);
-  const second = s.view(first).turn;
+  const second = s.view(first).turn[0];
   assert.notEqual(second, first, 'the turn rotated');
   assert.equal(s.view(first).qa.length, 1, 'the exchange is on the record');
   assert.equal(s.view(first).qa[0].question, null, 'no text in untyped mode');
@@ -183,7 +186,7 @@ test('impostorq: untyped mode - ask without text, the asker ends the exchange', 
   const secondTarget = s.view(second).targets[0];
   assert.equal(ask(s, second, secondTarget), true);
   assert.equal(done(s, second), true);
-  assert.ok(s.view(first).turn && s.view(first).turn !== second);
+  assert.ok(s.view(first).turn?.[0] && s.view(first).turn[0] !== second);
 });
 
 test('impostorq: question timer skips a stalled asker', async () => {
@@ -192,10 +195,10 @@ test('impostorq: question timer skips a stalled asker', async () => {
     settings: { questionSeconds: 1 },
   });
   readyAll(s, ['p1', 'p2', 'p3']);
-  const first = s.view('p1').turn;
+  const first = s.view('p1').turn[0];
   // The first player stalls — the per-question timer moves the turn on.
   const next = await until(() => {
-    const t = s.view('p1').turn;
+    const t = s.view('p1').turn[0];
     return t && t !== first ? t : null;
   });
   assert.equal(s.view('p1').qa.length, 0, 'the skipped exchange left no record');
@@ -212,11 +215,15 @@ test('impostorq: a stalled answer moves the turn on', async () => {
     settings: { questionSeconds: 1 },
   });
   readyAll(s, ['p1', 'p2', 'p3']);
-  const first = s.view('p1').turn;
+  const first = s.view('p1').turn[0];
   const target = s.view(first).targets[0];
   assert.equal(ask(s, first, target, 'Quick?'), true);
-  // The target never answers — the timer hands the turn on.
-  const turn = await until(() => (s.view('p1').turn !== first ? s.view('p1').turn : null));
+  // The target never answers — the timer hands the turn on. While the
+  // exchange runs the answerer holds the turn; it passes once they stall out.
+  const turn = await until(() => {
+    const v = s.view('p1');
+    return v.answering === null && v.turn[0] !== first ? v.turn[0] : null;
+  });
   assert.equal(s.view('p1').answering, null);
   assert.equal(s.view('p1').qa.length, 1, 'the question stays on the record');
   assert.equal(s.view('p1').qa[0].answer, null, 'unanswered');
@@ -271,7 +278,7 @@ test('impostorq: wrong guess, give up, wrong vote and split vote - impostor-frie
     readyAll(s, ['p1', 'p2', 'p3']);
     const imp = impostorOf(s);
     const crew = crewIds(s, ['p1', 'p2', 'p3']);
-    const first = s.view('p1').turn;
+    const first = s.view('p1').turn[0];
     const target = s.view(first).targets[0];
     ask(s, first, target, 'Well?');
     answer(s, target, 'Certainly');
@@ -375,11 +382,11 @@ test('impostorq: leavers - the asker passes the turn, the answerer hands it back
   {
     const { s } = makeSession([P('p1'), P('p2'), P('p3'), P('p4')], { rng: () => 0 });
     readyAll(s, ['p1', 'p2', 'p3', 'p4']);
-    const first = s.view('p1').turn;
+    const first = s.view('p1').turn[0];
     s.playerLeft(first);
     const after = s.view('p1');
     if (after.phase === 'questions') {
-      assert.ok(after.turn && after.turn !== first, 'the turn passed on');
+      assert.ok(after.turn?.length && after.turn[0] !== first, 'the turn passed on');
     }
     // (if the asker was the impostor the round simply ended — fled)
   }
@@ -387,13 +394,13 @@ test('impostorq: leavers - the asker passes the turn, the answerer hands it back
   {
     const { s } = makeSession([P('p1'), P('p2'), P('p3'), P('p4')], { rng: () => 0.99 });
     readyAll(s, ['p1', 'p2', 'p3', 'p4']);
-    const first = s.view('p1').turn;
+    const first = s.view('p1').turn[0];
     const targets = s.view(first).targets;
     assert.ok(targets.length >= 2, 'several targets available');
     assert.equal(ask(s, first, targets[0], 'Hello?'), true);
     s.playerLeft(targets[0]); // the answerer vanishes
     assert.equal(s.view('p1').answering, null, 'the pending answer is dropped');
-    assert.equal(s.view('p1').turn, first, 'the SAME asker goes again');
+    assert.deepEqual(s.view('p1').turn, [first], 'the SAME asker goes again');
     assert.equal(ask(s, first, targets[1], 'Next one?'), true);
     assert.equal(answer(s, targets[1], 'Sure'), true);
   }

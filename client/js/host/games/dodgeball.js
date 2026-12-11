@@ -475,7 +475,11 @@ class Dodgeball {
         ? Math.max(0, Math.ceil((ROUND_TICKS - (this.tickN - COUNTDOWN_TICKS)) / 10))
         : null,
       spectators: [...this.spectators],
-      turn: null,
+      // The court is shared — every player still in holds the turn from the
+      // positioning countdown through the round.
+      turn: this.phase === 'play' || this.phase === 'countdown'
+        ? [...this.players.values()].filter((p) => !p.out).map((p) => p.id)
+        : null,
       master: null,
     };
     if (this.phase === 'settings') {

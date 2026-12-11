@@ -243,6 +243,8 @@ test('impostor: clue validation and all-at-once reveal', () => {
   assert.equal(submitClue(s, 'p1', '!!!'), false, 'no letters');
   assert.equal(s.view('p2').phase, 'clues', 'the round waits for the rest');
   assert.deepEqual(s.view('p2').submitted, ['p1'], 'submitted pips are public');
+  // Everyone still typing their clue word is on turn at once.
+  assert.deepEqual(s.view('p2').turn, ['p2', 'p3'], 'only the holdouts are on turn');
 
   submitClue(s, 'p2', 'Steamy');
   assert.equal(s.view('p3').phase, 'clues', 'still waiting for the last clue');
@@ -347,6 +349,7 @@ test('impostor: vote catches the impostor, then last-chance guess', () => {
   assert.equal(s.view('p1').phase, 'guess', 'majority caught the impostor');
   assert.equal(s.view('p1').accused, imp);
   assert.equal(s.view(crew[0]).accused, imp, 'everyone sees who is on trial');
+  assert.deepEqual(s.view('p1').turn, [imp], 'the caught impostor holds the turn');
   assert.equal('clues' in s.view('p1'), true, 'the clues stay on the board');
 
   // Not the accused? No guessing.

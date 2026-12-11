@@ -524,6 +524,16 @@ class ImpostorQ {
     const rosterIds = this.ctx.players().map((p) => p.id);
     const common = {
       ...base,
+      // The asker and (once targeted) the answerer hold the question exchange —
+      // in typed mode the asker's part is done once the question lands, so
+      // only the answerer stays on turn. The vote waits on the whole table;
+      // the final guess is the impostor's.
+      turn: this.phase === 'questions'
+        ? this.settings.typedQa && this.answering ? [this.answering]
+          : [this.askTurn, this.answering].filter(Boolean)
+        : this.phase === 'vote' ? [...this.order]
+        : this.phase === 'guess' ? [this.impostor]
+        : null,
       players: this.order.map((pid) => ({ id: pid, name: this.names.get(pid) ?? null })),
       spectators: rosterIds.filter((pid) => !this.seated.has(pid)).map((pid) => ({ id: pid })),
       log: this.log.slice(-10),
@@ -553,7 +563,11 @@ class ImpostorQ {
       answer: e.answer,
     }));
     if (this.phase === 'questions') {
-      out.turn = this.askTurn; // drives the roster turn badge
+      // Roster turn: the asker holds it until the question lands; in typed
+      // mode only the player owing the answer stays on turn after that.
+      out.turn = this.settings.typedQa && this.answering
+        ? [this.answering]
+        : [this.askTurn, this.answering].filter(Boolean);
       out.isMyTurn = this.askTurn === id;
       out.answering = this.answering; // typed mode: who owes the answer
       if (out.isMyTurn) out.targets = this.validTargets(id); // who I'm allowed to ask

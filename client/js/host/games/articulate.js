@@ -555,7 +555,11 @@ class Articulate {
       deadline: this.phase === 'choosing' || this.phase === 'drawing' || this.phase === 'turnEnd'
         ? this.timer.deadline
         : 0,
-      turn: this.phase === 'choosing' || this.phase === 'drawing' ? this.drawerId : null,
+      // The drawer holds the turn while choosing; once drawing starts every
+      // other player guesses at once, so the whole table is on turn.
+      turn: this.phase === 'choosing' ? this.drawerId
+        : this.phase === 'drawing' ? this.ctx.players().map((p) => p.id)
+        : null,
       master: null,
     };
     switch (this.phase) {

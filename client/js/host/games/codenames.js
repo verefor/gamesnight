@@ -508,8 +508,15 @@ class Codenames {
       ...base,
       firstTeam: this.firstTeam,
       activeTeam: this.activeTeam,
-      // Clue phase: the active spymaster holds the turn (guess phase is collective).
-      turn: this.phase === 'clue' ? this.spymaster.get(this.activeTeam) ?? null : null,
+      // Clue phase: the active spymaster holds the turn. Guess phase: every
+      // operative of the active team owes guesses.
+      turn: this.phase === 'clue'
+        ? this.spymaster.get(this.activeTeam) ?? null
+        : this.phase === 'guess'
+          ? this.order.filter((pid) => this.seated.has(pid)
+            && this.teams.get(pid) === this.activeTeam
+            && this.spymaster.get(this.activeTeam) !== pid)
+          : null,
       players: this.order.map((pid) => ({
         id: pid,
         name: this.names.get(pid) ?? null,

@@ -504,6 +504,13 @@ class Mafia {
 
     if (this.phase === 'night') {
       out.deadline = this.nightTimer.deadline || undefined;
+      // Night actions are secret — each player sees only themself on turn,
+      // and only while their own night action is still owed.
+      out.turn = isSeated && this.alive.has(id) && (
+        (role === 'mafia' && !this.nightTarget)
+        || (role === 'doctor' && !this.doctorActed)
+        || (role === 'detective' && !this.detectiveActed)
+      ) ? [id] : [];
       if (isSeated && this.alive.has(id)) {
         if (role === 'mafia') {
           out.nightTarget = this.nightTarget; // the family's current choice
@@ -520,11 +527,14 @@ class Mafia {
     }
     if (this.phase === 'day') {
       out.deadline = this.discussTimer.deadline || undefined;
+      out.turn = []; // open discussion — no one owes a structured action
     }
     if (this.phase === 'vote') {
       out.deadline = this.voteTimer.deadline || undefined;
       out.voted = [...this.votes.keys()];
       out.myVote = this.votes.get(id) ?? null;
+      // The vote waits on every living player.
+      out.turn = this.living();
     }
     return out;
   }

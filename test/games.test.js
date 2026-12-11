@@ -87,7 +87,10 @@ test('lobby: welcome lists games, votes broadcast and toggle, all-voted starts g
     assert.deepEqual(roles, ['guesser', 'master']);
     assert.equal('word' in viewA, false);
     assert.equal('word' in viewB, false);
-    assert.equal(viewA.turn, null);
+    // Setup is the master's turn — both views point at the same master.
+    assert.equal(viewA.master, viewB.master);
+    assert.equal(viewA.turn, viewA.master);
+    assert.equal(viewB.turn, viewB.master);
   } finally {
     await shutdown(s);
   }

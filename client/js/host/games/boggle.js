@@ -198,7 +198,9 @@ class Boggle {
       size: SIZE,
       grid: [...this.grid],
       deadline: this.phase === 'play' ? this.timer.deadline : 0,
-      turn: null,
+      // The whole table plays at once — everyone holds the turn while the
+      // round is live.
+      turn: this.phase === 'play' ? this.ctx.players().map((p) => p.id) : null,
       master: null,
       counts: [...this.found.entries()]
         .map(([pid, words]) => ({ id: pid, n: words.size }))

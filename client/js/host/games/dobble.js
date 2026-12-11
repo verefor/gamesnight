@@ -510,6 +510,8 @@ class Dobble {
         losses: this.mode === 'potato' ? (this.losses.get(pid) ?? 0) : undefined,
       })),
       spectators: [...this.ctx.players()].filter((p) => !this.seats.has(p.id)).map((p) => ({ id: p.id })),
+      // Every seated player races at once while the round is live.
+      turn: this.phase === 'play' ? [...this.seats] : null,
     };
   }
 

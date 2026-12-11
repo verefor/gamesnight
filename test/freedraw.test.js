@@ -52,7 +52,8 @@ test('freedraw: view shape - live phase, shared strokes, clear-vote tally', () =
   assert.deepEqual(v.strokes, []);
   assert.equal(v.playerCount, 2);
   assert.deepEqual(v.clearVotes, {});
-  assert.equal(v.turn, null);
+  // The shared canvas is live for the whole table — everyone holds the turn.
+  assert.deepEqual(v.turn, ['p1', 'p2']);
   assert.equal(v.master, null);
 });
 

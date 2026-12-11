@@ -867,8 +867,16 @@ class Impostor {
       players: this.order.map((pid) => ({ id: pid, name: this.names.get(pid) ?? null })),
       spectators: rosterIds.filter((pid) => !this.seated.has(pid)).map((pid) => ({ id: pid })),
       log: this.log.slice(-10),
-      // 'one' mode: the player currently giving a clue holds the turn.
-      turn: this.phase === 'turns' ? this.clueTurn : null,
+      // 'clues' mode: everyone types their clue word at once — the turn holds
+      // for whoever has not submitted yet. 'one' mode: the player currently
+      // giving a clue holds it. The vote waits on the whole table; the
+      // last-chance guess belongs to the caught impostor.
+      turn: this.phase === 'clues'
+        ? [...this.seated].filter((pid) => !this.clues.has(pid))
+        : this.phase === 'turns' ? this.clueTurn
+        : this.phase === 'vote' ? [...this.order]
+        : this.phase === 'guess' ? [this.accused]
+        : null,
     };
     if (this.phase === 'over') {
       return { ...common, result: this.result };

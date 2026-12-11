@@ -221,7 +221,8 @@ class FreeDraw {
       undoes: this.undoes,
       playerCount: this.ctx.players().length,
       clearVotes: Object.fromEntries(this.clearVotes),
-      turn: null,
+      // A shared canvas — everyone holds the turn for as long as it is live.
+      turn: this.ctx.players().map((p) => p.id),
       master: null,
     };
   }

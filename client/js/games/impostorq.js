@@ -152,10 +152,11 @@ export class ImpostorQUi extends TableUi {
       box.appendChild(el('p', 'tbl-note', `${this.api.nameOf(state.answering) || 'Someone'} is thinking of an answer…`));
       box.appendChild(el('div', 'sf-waiting', '⏳'));
     } else if (state.answering) {
-      box.appendChild(el('p', 'tbl-note', `${this.api.nameOf(state.turn) || 'Someone'} is asking ${this.api.nameOf(state.answering) || 'someone'} out loud…`));
+      // The turn list leads with the asker; the answerer trails it.
+      box.appendChild(el('p', 'tbl-note', `${this.api.nameOf(state.turn?.[0]) || 'Someone'} is asking ${this.api.nameOf(state.answering) || 'someone'} out loud…`));
       box.appendChild(el('div', 'sf-waiting', '⏳'));
     } else {
-      box.appendChild(el('p', 'tbl-note', `${this.api.nameOf(state.turn) || 'Someone'} is thinking of a question…`));
+      box.appendChild(el('p', 'tbl-note', `${this.api.nameOf(state.turn?.[0]) || 'Someone'} is thinking of a question…`));
       box.appendChild(el('div', 'sf-waiting', '⏳'));
     }
 

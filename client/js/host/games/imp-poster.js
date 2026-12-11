@@ -485,7 +485,12 @@ class ImpPoster {
     const base = {
       game: meta.id,
       phase: this.phase,
-      turn: this.turn,
+      // One drawer at a time; the accusation vote waits on the whole table;
+      // the final guess belongs to the accused.
+      turn: this.phase === 'drawing' ? this.turn
+        : this.phase === 'vote' ? [...this.seated]
+        : this.phase === 'guess' ? [this.accused]
+        : null,
       master: null,
     };
     if (this.phase === 'settings') {

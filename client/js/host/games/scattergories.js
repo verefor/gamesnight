@@ -510,7 +510,11 @@ class Scattergories {
     const base = {
       game: meta.id,
       phase: this.phase,
-      turn: null,
+      // The sheet-writing round is everyone's turn; at round end the table
+      // waits on whoever has not readied up yet.
+      turn: this.phase === 'play' ? [...this.answers.keys()]
+        : this.phase === 'roundEnd' ? [...this.answers.keys()].filter((pid) => !this.roundReady.isReady(pid))
+        : null,
       master: null,
     };
     if (this.phase === 'settings') {
