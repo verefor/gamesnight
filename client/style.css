@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark; /* native controls + scrollbars render dark */
   --bg: #101319;
   --panel: #191e28;
   --panel-2: #12161f;
@@ -11,6 +12,19 @@
 }
 
 * { box-sizing: border-box; }
+
+/* Dark, slim scrollbars — the default light ones glare on the dark theme. */
+* { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, 0.3); }
+::-webkit-scrollbar-corner { background: transparent; }
 html, body { height: 100%; }
 body {
   margin: 0;
@@ -30,9 +44,8 @@ body {
   padding: 30px 28px;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
 }
-.card h1 { margin: 0 0 4px; font-size: 30px; letter-spacing: -0.5px; }
-.card h1 span { color: var(--accent); }
-.tagline { margin: 0 0 22px; color: var(--muted); font-size: 14px; }
+.card h1 { margin: 0 0 14px; }
+.card h1 .logo { display: block; width: 287px; max-width: 100%; height: auto; margin-inline: auto; }
 label {
   display: block; font-size: 12.5px; font-weight: 600; color: var(--muted);
   margin: 14px 0 6px; text-transform: uppercase; letter-spacing: 0.06em;
@@ -58,7 +71,6 @@ button {
 button:hover { filter: brightness(1.08); }
 .status { min-height: 18px; margin: 12px 0 0; font-size: 13.5px; color: var(--muted); }
 .status.error { color: var(--danger); }
-.hint { margin: 14px 0 0; font-size: 12px; color: #5b6474; }
 
 /* join / host mode toggle */
 #mode-toggle {
@@ -117,8 +129,8 @@ button:hover { filter: brightness(1.08); }
 @media (max-width: 900px) {
   #turn-indicator { display: none !important; } /* would overlap the room chip */
 }
-.brand { font-weight: 800; font-size: 16px; }
-.brand .accent { color: var(--accent); }
+.brand { display: inline-flex; }
+.brand img { display: block; height: 18px; width: auto; }
 #room-chip {
   width: auto; margin: 0 0 0 auto; padding: 6px 12px; font-size: 13px; font-weight: 700;
   background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line);
