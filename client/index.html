@@ -4,13 +4,27 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GamesNight</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%B2%3C/text%3E%3C/svg%3E">
+  <meta name="description" content="Multiplayer party games in one shared browser tab — no sign-up, no server, just a room code. Codenames, Uno, Mafia, Boggle and more.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#101319">
+  <!-- Invite links get pasted into chats: give scrapers a real preview. -->
+  <meta property="og:title" content="GamesNight">
+  <meta property="og:description" content="Multiplayer party games in one shared browser tab — no sign-up, no server, just a room code.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="img/og-card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="An outlined isometric die over the GAMESNIGHT wordmark">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="img/dice.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div id="join-screen" class="screen">
     <form id="join-form" class="card">
-      <h1>Games<span>Night</span></h1>
+      <h1><img class="logo" src="img/logo.svg" alt="GamesNight" width="287" height="34"></h1>
       <div id="mode-toggle" role="tablist" aria-label="Join or host">
         <button type="button" id="mode-join" class="mode-btn selected" role="tab" aria-selected="true">Join a room</button>
         <button type="button" id="mode-host" class="mode-btn" role="tab" aria-selected="false">Host a room</button>
@@ -33,7 +47,7 @@
 
   <div id="game-screen" class="screen hidden">
     <header id="topbar">
-      <span class="brand">Games<span class="accent">Night</span></span>
+      <span class="brand"><img src="img/logo.svg" alt="GamesNight" width="151" height="18"></span>
       <div id="quit-vote" class="hidden"></div>
       <div id="turn-indicator" class="hidden" role="status" aria-live="polite">
         <span class="ti-dot" aria-hidden="true"></span><span class="ti-label">Your turn</span>
